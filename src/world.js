@@ -22,6 +22,7 @@ export function createWorld(canvas, opts = {}) {
   sun.position.set(14, 26, 20); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -.0006; sun.shadow.normalBias = .04;
   scene.add(hemi, sun, sun.target);
 
+  let height = 3.7;
   const mats = {}, geo = {};
   const glowing = c => mat(c, { emissive: c, emissiveIntensity: .38 }); // rooms stay readable in their own shade
   const mat = (c, o = {}) => mats[c + JSON.stringify(o)] ||= new T.MeshLambertMaterial({ color: c, ...o });
@@ -81,6 +82,14 @@ export function createWorld(canvas, opts = {}) {
   const apexBody = box(5, 1, 5, '#3d4c66'), apexSign = sign('APEX', '#c5303b', '#fff', 5, 1.4), bands = [];
   apex.add(apexBody, apexSign); for (let i = 0; i < 20; i++) { const b = box(5.05, .32, 5.05, winM, 0, 1 + i * 1.3, 0); b.castShadow = false; bands.push(b); apex.add(b); }
 
+  // ---------- things that fly ----------
+  const N = 90, bits = new T.InstancedMesh(new T.BoxGeometry(.26, .26, .05), new T.MeshBasicMaterial(), N), fly = [...Array(N)].map(() => ({ life: 0 })), tint = ['#ffc916', '#e2506c', '#38b6a4', '#ffffff', '#4d86d1'].map(c => new T.Color(c));
+  bits.frustumCulled = false; bits.count = 0; scene.add(bits); for (let i = 0; i < N; i++) bits.setColorAt(i, tint[0]);
+  function burst(n, coin) { if (opts.still) return; let k = 0; for (const b of fly) { if (k >= n) break; if (b.life > 0) continue; k++; const a = Math.random() * 6.28, s = coin ? .6 : 2 + Math.random() * 3; Object.assign(b, { x: (Math.random() - .5) * W, y: height * (coin ? .7 : .9), z: D / 2 + .4, vx: Math.cos(a) * s, vy: coin ? 3 + Math.random() * 2 : 5 + Math.random() * 4, vz: 1 + Math.random() * 2, life: coin ? 1.3 : 2.6, c: coin ? tint[0] : tint[Math.floor(Math.random() * 5)], coin }); } }
+  function flyStep(dt) { let n = 0; for (const b of fly) { if (b.life <= 0) continue; b.life -= dt; b.vy -= (b.coin ? 4 : 6) * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; O.position.set(b.x, b.y, b.z); O.rotation.set(b.life * 5, b.life * 7, 0); O.scale.setScalar(Math.min(1, b.life * 2)); O.updateMatrix(); bits.setMatrixAt(n, O.matrix); bits.setColorAt(n, b.c); n++; } bits.count = n; if (n) { bits.instanceMatrix.needsUpdate = true; bits.instanceColor.needsUpdate = true; } }
+  const goat = new T.Group(); goat.add(box(.9, .5, .42, '#f1ece0', 0, .62, 0), box(.36, .36, .3, '#f1ece0', .58, .95, 0), box(.2, .16, .2, '#d9cbb4', .8, .88, 0), box(.05, .26, .05, '#5b4a3a', .5, 1.22, .1), box(.05, .26, .05, '#5b4a3a', .5, 1.22, -.1), box(.1, .2, .04, '#d9cbb4', .72, .72, 0)); for (const x of [-.32, .32]) for (const z of [-.13, .13]) goat.add(box(.1, .4, .1, '#cfc3ae', x, .2, z)); goat.position.set(-4.8, .05, 3.6); goat.visible = false; scene.add(goat);
+  const balloon = new T.Group(); balloon.add(ball(1.5, '#e2506c', 0, 0, 0), cyl(.5, .25, .7, '#ffc916', 0, -1.6, 0), box(.7, .5, .7, '#8a5a38', 0, -2.5, 0)); balloon.visible = false; scene.add(balloon);
+
   // ---------- the tower ----------
   const tower = new T.Group(); scene.add(tower);
   let people = [], rises = [], sway = [], smoke = [], pick = [], key = '', floorsN = 1;
@@ -137,6 +146,7 @@ export function createWorld(canvas, opts = {}) {
       if (S.project) { tower.add(cyl(.12, .16, y + 7, '#ffc916', -5.4, y / 2 + 3.5, -1.5, 6)); const j = box(8, .2, .2, '#ffc916', -3, y + 6.6, -1.5); tower.add(j, cyl(.02, .02, 2, '#333', -.5, y + 5.6, -1.5, 4)); }
       const t = Math.max(12, y + 6); Object.assign(sun.shadow.camera, { left: -16, right: 16, top: t, bottom: -12, near: 1, far: 80 }); sun.shadow.camera.updateProjectionMatrix(); height = y + 1.8;
     }
+    goat.visible = S.flags.goat > 0; balloon.visible = S.best !== 'ng';
     phase = DAY[(S.month - 1) % 4]; out = S.outage > 0; const power = S.floors.includes('power') || S.built.includes('solar');
     hemi.intensity = phase.hemi; sun.color.set(phase.sun); sun.intensity = phase.si; scene.fog.color.set(phase.fog); lagoon.material.color.set(phase.lamp === 1 ? '#1f5a62' : phase.lamp ? '#d98a68' : '#3f9fa6');
     const lit = !out || power; lampM.color.set(lit ? '#fff0b8' : '#6d6a58'); glowM.opacity = lit ? phase.lamp * .3 : 0; winM.color.set(out ? '#2c3950' : phase.lamp ? '#ffd98a' : '#a9c6d6'); paintWindows(phase.lamp, out);
@@ -146,7 +156,7 @@ export function createWorld(canvas, opts = {}) {
   }
 
   // ---------- camera ----------
-  let height = 3.7, az = .42, el = .2, zoom = 1, dist = 26, tgt = 2, vw = 1, vh = 1, wantD = 26, wantT = 2;
+  let az = .42, el = .2, zoom = 1, dist = 26, tgt = 2, vw = 1, vh = 1, wantD = 26, wantT = 2;
   function fit() {
     const f = Math.tan(cam.fov * Math.PI / 360), low = opts.lift?.() || 0, need = Math.max((height + 3.4) / 2 / f / (1 - 2 * low), (W + 5.6) / 2 / f / cam.aspect);
     wantD = need * 1.04 + 3; wantT = height / 2 + .1; if (opts.still) { dist = wantD; tgt = wantT; }
@@ -181,9 +191,11 @@ export function createWorld(canvas, opts = {}) {
     for (const b of buses) { b.position.x += b.userData.v * dt; if (b.position.x > 46) b.position.x = -46; if (b.position.x < -46) b.position.x = 46; }
     for (const s of smoke) if (s.visible) { const k = (t * .4 + s.userData.o) % 1; s.position.set(5.4 + k * .7, 1.4 + k * 2.6, 1.6); s.scale.setScalar(.5 + k * 1.8); }
     rises = rises.filter(g => { g.position.y += (g.userData.to - g.position.y) * Math.min(1, dt * 5); gl.shadowMap.needsUpdate = true; if (Math.abs(g.position.y - g.userData.to) < .01) { g.position.y = g.userData.to; return false; } return true; });
-    gl.render(scene, cam);
+    if (goat.visible) { goat.position.x = -5.2 + Math.sin(t * .25) * 1.3; goat.rotation.y = Math.cos(t * .25) > 0 ? 0 : Math.PI; }
+    if (balloon.visible) balloon.position.set(7 + Math.sin(t * .1) * 2, height + 2 + Math.sin(t * .5) * .3, -3);
+    flyStep(dt); gl.render(scene, cam);
   }
   function loop(now) { raf = requestAnimationFrame(loop); if (now - last < 31) return; const dt = Math.min(.1, (now - last) / 1000); last = now; if (on && !document.hidden) draw(dt); }
   if (!opts.still) raf = requestAnimationFrame(loop);
-  return { update, size, draw, pause: v => { on = !v; }, turn: d => { az = Math.min(1.05, Math.max(-1.05, az + d)); if (opts.still) draw(0); }, zoomBy: k => { zoom = Math.min(1.5, Math.max(.45, zoom * k)); if (opts.still) draw(0); }, stop: () => cancelAnimationFrame(raf), info: () => gl.info.render };
+  return { party: () => burst(70), coins: () => burst(14, true), update, size, draw, pause: v => { on = !v; }, turn: d => { az = Math.min(1.05, Math.max(-1.05, az + d)); if (opts.still) draw(0); }, zoomBy: k => { zoom = Math.min(1.5, Math.max(.45, zoom * k)); if (opts.still) draw(0); }, stop: () => cancelAnimationFrame(raf), info: () => gl.info.render };
 }

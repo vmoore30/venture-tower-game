@@ -6,7 +6,7 @@ const parse = s => { try { return JSON.parse(s); } catch { return null; } };
 export const load = k => parse(get(k)) || parse(get(k + '.bak'));
 export function save(k, v) { const old = get(k); if (old && parse(old)) put(k + '.bak', old); return put(k, JSON.stringify(v)); }
 export function wipe(k) { try { localStorage.removeItem(K + k); localStorage.removeItem(K + k + '.bak'); } catch { /* nothing stored */ } delete mem[k]; delete mem[k + '.bak']; }
-export const profile = () => ({ done: {}, perks: {}, sound: true, best: 0, legends: 0, ...load('profile') });
+export const profile = () => ({ done: {}, perks: {}, sound: true, best: 0, legends: 0, trophies: {}, daily: {}, ...load('profile') });
 const enc = s => btoa(String.fromCharCode(...new TextEncoder().encode(s))), dec = s => new TextDecoder().decode(Uint8Array.from(atob(s), c => c.charCodeAt(0)));
 const strip = s => { if (!s) return s; const { report, ...r } = s; return { ...r, hist: s.hist.slice(-40), dec: s.dec.filter(d => d.text || d.kind === 'cash').slice(-150) }; };
 export const exportCode = () => 'VT1.' + enc(JSON.stringify({ profile: load('profile'), story: strip(load('story')), free: strip(load('free')) }));

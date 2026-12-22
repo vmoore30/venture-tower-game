@@ -1,1 +1,1 @@
-{"name":"venture-tower-game","version":"1.0.0","private":true,"type":"module","scripts":{"start":"npx http-server -c-1 .","test":"node --test tests/rules.test.mjs","balance":"node tests/balance.mjs 200"}}
+{"name":"venture-tower-game","version":"2.0.0","private":true,"type":"module","scripts":{"start":"npx http-server -c-1 .","test":"node --test tests/rules.test.mjs","balance":"node tests/balance.mjs 200"}}

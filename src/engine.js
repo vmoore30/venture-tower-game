@@ -1,6 +1,7 @@
 // Venture Tower rules. No screen code here, so the same file runs in the browser and in the tests.
 // Every figure in the game is invented. Money is in naira.
 import { IDEAS, EVENTS, NAMES } from './content.js';
+import { CARDS, HAND, MISSIONS, SAYINGS, targets, playable } from './extras.js';
 
 export const BASE_FX = 1500;
 
@@ -68,7 +69,7 @@ export const LEVELS = {
   brutal: { name: 'Brutal', note: 'No rescue when the cash runs out', mod: { noise: 1.35, cost: 1.17, growth: .86, harm: 1.6, rate: 1.6, fxVol: 2, rival: 2 }, noRescue: true },
 };
 
-const MOD = { noise: 1, cost: 1, growth: 1, harm: 1, rate: 1, fxVol: 1, rival: 1, diesel: 1, interest: 1 };
+const MOD = { noise: 1, cost: 1, growth: 1, harm: 1, rate: 1, fxVol: 1, rival: 1, diesel: 1, interest: 1, size: 1, border: 1, talent: 0 };
 
 // ---------- chance ----------
 export function rnd(S) {
@@ -94,7 +95,8 @@ export function newGame(o = {}) {
     seen: {}, flags: {}, dec: [], hist: [], news: [], over: null, tier: o.tier ?? 9, deadline: o.deadline || 0,
     lastNet: null, bills: 0, usd: 0, fund: 0, fundLast: 0, pay: 0, purse: 0, unpaid: 0, built: [], project: null, best: 'ng',
   };
-  for (const m of [LEVELS[S.level].mod, ...(o.mods || [])]) for (const k in m) S.mod[k] *= m[k];
+  upgrade(S); Object.assign(S.flags, o.flags); S.often = o.often || []; S.slide = o.slide || 0;
+  for (const m of [LEVELS[S.level].mod, ...(o.mods || [])]) for (const k in m) S.mod[k] = k === 'talent' ? m[k] : S.mod[k] * m[k];
   if (LEVELS[S.level].noRescue) S.noRescue = true;
   for (const a of o.agents || []) S.agents.push(makeAgent(S, a[0], a[1], a[2]));
   for (const v of o.ventures || []) seedVenture(S, v);
@@ -103,9 +105,19 @@ export function newGame(o = {}) {
   refreshBoard(S); refreshPool(S);
   S.ideas.sort((a, b) => a.key < b.key ? -1 : 1);
   autoAssign(S);
+  for (let k = 0; k < (o.cards || 0); k++) S.hand.push(drawCard(S));
+  newMissions(S);
   S.hist.push({ m: 0, cash: S.cash, rev: monthlyRevenue(S), value: value(S) });
   return S;
 }
+
+// Fills in whatever an older save does not have yet.
+export function upgrade(S) {
+  S.hand ||= []; S.draft ||= null; S.pending ||= []; S.deal ||= null; S.missions ||= []; S.stat ||= {}; S.often ||= []; S.slide ||= 0;
+  S.rex ||= { rev: S.rival * 5e4, took: [] }; S.mod = { ...MOD, ...S.mod };
+  return S;
+}
+const tally = (S, k, n = 1) => { S.stat[k] = (S.stat[k] || 0) + n; };
 
 export function makeAgent(S, role, skill, trait) {
   const used = new Set([...S.agents, ...S.pool].map(a => a.name));
@@ -121,7 +133,7 @@ export function makeIdea(S, o = {}) {
   const i = {
     id: S.nid++, key: b.key, stage: 'idea', d,
     af: o.af ?? clamp(b.travel + gauss(S) * 20, 5, 96), gl: o.gl ?? clamp(b.travel - 6 + gauss(S) * 22, 5, 96),
-    P: o.P ?? round(b.size * 1.2 * rr(S, .8, 1.25) * 1e6, 1e5), work: o.work ?? Math.round(b.work * rr(S, .85, 1.2)),
+    P: o.P ?? round(b.size * 1.2 * S.mod.size * rr(S, .8, 1.25) * 1e6, 1e5), work: o.work ?? Math.round(b.work * rr(S, .7, 1)),
     mu: 0, sd: 24, tests: [], left: o.left ?? 4, test: null, know: {},
   };
   i.mu = clamp(o.mu ?? d + 5 + gauss(S) * 20 * S.mod.noise, 8, 92);
@@ -138,7 +150,7 @@ function seedVenture(S, o) {
   S.ventures.push(v);
 }
 
-function refreshBoard(S) {
+export function refreshBoard(S) {
   S.ideas = S.ideas.filter(i => {
     if (i.left > 0 || i.test) return true;
     S.flags['x' + i.key] = S.month;
@@ -153,9 +165,9 @@ function refreshPool(S) {
   S.pool = [];
   const roles = Object.keys(ROLES), have = r => S.agents.some(a => a.role === r);
   const want = ['research', 'build', 'sell'].filter(r => !have(r));
-  for (let k = 0; k < 4; k++) {
+  for (let k = 0; k < (S.mod.talent ? 3 : 4); k++) {
     const role = want.length ? want.shift() : pick(S, [...roles, 'build', 'sell']);
-    S.pool.push(makeAgent(S, role, 1 + Math.floor(rnd(S) * rnd(S) * 3 + rnd(S) * 2.4), pick(S, Object.keys(TRAITS))));
+    S.pool.push(makeAgent(S, role, Math.min(5, 1 + S.mod.talent + Math.floor(rnd(S) * rnd(S) * 3 + rnd(S) * 2.4)), pick(S, Object.keys(TRAITS))));
   }
 }
 
@@ -210,8 +222,9 @@ export const ventureNet = (S, v) => ventureRevenue(S, v) - ventureCost(S, v) - v
 
 export function costs(S) {
   const agents = S.agents.reduce((n, a) => n + agentCost(S, a), 0);
-  const rent = S.floors.reduce((n, f) => n + FLOORS[f].rent, 0) * S.mod.cost;
-  const fuel = S.floors.length * 32e3 * S.mod.diesel * (S.outage ? 2.2 : 1) * (has(S, 'power') ? .5 : 1);
+  const free = S.flags.holiday > S.month ? 0 : 1;
+  const rent = S.floors.reduce((n, f) => n + FLOORS[f].rent, 0) * S.mod.cost * free;
+  const fuel = free * S.floors.length * 32e3 * S.mod.diesel * (S.outage ? 2.2 : 1) * (has(S, 'power') ? .5 : 1);
   const products = S.ventures.reduce((n, v) => n + (v.stage === 'dropped' ? 0 : ventureCost(S, v)), 0);
   const s = 1 - saving(S);
   const interest = S.debt * rateOf(S);
@@ -258,21 +271,24 @@ export function testIdea(S, id, kind) {
   if (i.test) return 'Already being tested this month';
   if (S.cash < t.cost) return short;
   if (t.needs && freeResearchers(S) < 1) return 'Needs a free researcher';
-  spend(S, t.cost); i.test = { kind }; return null;
+  spend(S, t.cost); i.test = { kind }; if (t.needs) tally(S, 'strong'); return null;
 }
 export function passIdea(S, id) {
   const i = S.ideas.find(x => x.id === id); if (!i) return 'That idea has gone';
+  if (i.tests.length) tally(S, 'pass');
   if (i.tests.length) judge(S, 'letgo', i.mu < 52 ? 1 : .3, i.mu < 52 ? `You tested ${base(i).name}, saw weak demand and walked away.` : `You walked away from ${base(i).name} although the evidence looked good.`);
   S.flags['x' + i.key] = S.month;
   S.ideas = S.ideas.filter(x => x !== i); return null;
 }
 export const buildCost = (i, full) => round((full ? .13 : .1) * i.P + 1e5, 5e4);
+export const buildPrice = (S, i, full) => buildCost(i, full) * (S.flags.cheapbuild ? .5 : 1);
 export function buildIdea(S, id, full) {
   const i = S.ideas.find(x => x.id === id); if (!i) return 'That idea has gone';
   if (i.test) return 'Wait for the test to finish';
   if (!S.agents.some(a => a.role === 'build')) return 'Hire a builder first';
-  const c = buildCost(i, full); if (S.cash < c) return short;
+  const c = buildPrice(S, i, full); if (S.cash < c) return short;
   spend(S, c);
+  if (i.eyed) { tally(S, 'snatch'); i.eyed = 0; }
   const strong = i.tests.some(t => t !== 'survey'), [lo, hi] = range(i);
   judge(S, 'evidence', strong ? 1 : i.tests.length ? .35 : 0, strong ? `You built ${base(i).name} after testing it with real customers.`
     : i.tests.length ? `You built ${base(i).name} on a survey alone. Surveys flatter.` : `You built ${base(i).name} without testing it. Demand could have been anywhere from ${lo} to ${hi}.`);
@@ -304,17 +320,18 @@ export function study(S, id, reg) {
   if (v.study) return 'Study already running'; if (freeResearchers(S) < 1) return 'Needs a free researcher';
   spend(S, STUDY_COST); v.study = reg; return null;
 }
+export const borderCost = (S, reg) => REGIONS[reg].cost * S.mod.border;
 export function expandBlock(S, v, reg) {
   const R = REGIONS[reg];
   if (v.reg[reg]) return 'Already there';
   if (!has(S, R.floor)) return `Build the ${FLOORS[R.floor].name} first`;
   if (reg === 'gl' && !(v.reg.af && v.reg.af.setup === 0)) return 'Prove it across Africa first';
   if (v.reg.ng.rev < .35 * cap(S, v, 'ng')) return 'Win more customers in Nigeria first';
-  return S.cash < R.cost ? short : null;
+  return S.cash < borderCost(S, reg) ? short : null;
 }
 export function expand(S, id, reg) {
   const v = byId(S, id), no = expandBlock(S, v, reg); if (no) return no;
-  spend(S, REGIONS[reg].cost); v.reg[reg] = { rev: 0, setup: REGIONS[reg].months };
+  spend(S, borderCost(S, reg)); v.reg[reg] = { rev: 0, setup: REGIONS[reg].months };
   const k = v.know[reg];
   judge(S, 'evidence', k === undefined ? .15 : 1, k === undefined ? `You took ${base(v).name} into a new market without studying it.` : `You studied the new market before taking ${base(v).name} there.`);
   if (k >= 55) judge(S, 'courage', 1, `You expanded ${base(v).name} when the study looked good.`);
@@ -380,7 +397,8 @@ export function eventCtx(S) {
 export function raise(S, id) {
   const e = EVENTS[id]; if (!e || (e.when && !e.when(S))) return false;
   const v = e.about ? e.about(S) : top(S);
-  S.event = { id, ctx: { v: v?.id, a: S.agents.length ? pick(S, S.agents).id : null, u: unit(S) } };
+  const order = e.choices.map((c, i) => [rnd(S), i]).sort((a, b) => a[0] - b[0]).map(x => x[1]); // so the sound answer is not always in the same place
+  S.event = { id, order, ctx: { v: v?.id, a: S.agents.length ? pick(S, S.agents).id : null, u: unit(S) } };
   S.seen[id] = S.month; return true;
 }
 export const choiceCost = (S, c) => c.cost ? round(c.cost(S, eventCtx(S)), 1e4) : 0;
@@ -391,16 +409,18 @@ export function choose(S, n) {
   const out = c.f(S, x) || '';
   if (c.q !== undefined) { const q = typeof c.q === 'function' ? c.q(S, x) : c.q; judge(S, 'ready', q, `${typeof e.title === 'function' ? e.title(S, x) : e.title}: ${c.t.replace(/\.$/, '')}.`); }
   S.trust = clamp(S.trust); S.event = null;
+  if (S.pending.length || S.deal) return { text: out, play: true };
   while (!S.event && S.queue.length && !S.over) raise(S, S.queue.shift());
   return { text: out };
 }
 function drawEvent(S) {
   const sc = S.scripted[S.month];
   if (sc) for (const id of [].concat(sc)) S.queue.push(id);
-  if (!S.queue.length && rnd(S) < .42 * S.mod.rate && S.month > 2) {
-    const c = Object.entries(EVENTS).filter(([id, e]) => e.w && (e.tier || 1) <= S.tier && (!S.seen[id] || S.month - S.seen[id] > (e.gap || 9)) && (!e.when || e.when(S)));
-    let t = rnd(S) * c.reduce((n, [, e]) => n + e.w, 0);
-    for (const [id, e] of c) if ((t -= e.w) < 0) { S.queue.push(id); break; }
+  if (!S.queue.length && rnd(S) < .5 * S.mod.rate && S.month > 2) {
+    const c = Object.entries(EVENTS).filter(([id, e]) => e.w && (e.tier || 1) <= S.tier && (!S.seen[id] || S.month - S.seen[id] > (S.often.includes(id) ? 4 : e.gap || 11)) && (!e.when || e.when(S)));
+    const w = ([id, e]) => e.w * (S.often.includes(id) ? 4 : 1) * (S.seen[id] ? .4 : 1); // what you have already seen comes up less
+    let t = rnd(S) * c.reduce((n, x) => n + w(x), 0);
+    for (const x of c) if ((t -= w(x)) < 0) { S.queue.push(x[0]); break; }
   }
   while (!S.event && S.queue.length) raise(S, S.queue.shift());
 }
@@ -409,7 +429,7 @@ function drawEvent(S) {
 const eff = (a, kind) => (a.skill * .9 + 1.8) * (a.trait === 'quick' ? 1.25 : a.trait === 'careful' ? .85 : 1);
 
 export function endMonth(S) {
-  if (S.over || S.event) return null;
+  if (S.over || S.event || S.pending.length || S.draft || S.deal) return null;
   const news = [], say = (t, tone = '', id) => news.push({ t, tone, id });
   const slow = S.outage ? (has(S, 'power') ? .95 : .5) : 1;
   const sharp = S.mod.noise * (has(S, 'lab') ? .67 : 1);
@@ -421,12 +441,12 @@ export function endMonth(S) {
     i.left--;
     if (!i.test) continue;
     const t = TESTS[i.test.kind], who = t.needs ? team[rI++ % team.length] : null;
-    const sd = Math.max(2.5, (t.sd - (who ? who.skill * .8 : 0)) * sharp);
+    const sd = Math.max(2.5, (t.sd - (who ? who.skill * .8 : 0)) * sharp * (i.test.ear === undefined ? 1 : 1.3 - .65 * i.test.ear));
     const seen = clamp(i.d + t.bias + gauss(S) * sd, 2, 98);
     const w = 1 / (sd * sd), w0 = 1 / (i.sd * i.sd), old = i.mu;
     i.mu = (i.mu * w0 + seen * w) / (w0 + w); i.sd = Math.sqrt(1 / (w0 + w));
     i.tests.push(i.test.kind); i.left = Math.max(i.left, 3);
-    if (i.test.kind === 'pilot') i.head = true;
+    if (i.test.kind === 'pilot') i.head = true; i.fresh = S.month;
     i.test = null; const [lo, hi] = range(i);
     say(`${base(i).name}: ${t.name.toLowerCase()} puts demand at ${lo} to ${hi}${i.mu < old - 6 ? ', lower than the pitch' : i.mu > old + 6 ? ', higher than the pitch' : ''}.`, i.mu >= 58 ? 'good' : i.mu < WORTH ? 'bad' : '', i.id);
   }
@@ -448,8 +468,7 @@ export function endMonth(S) {
       if (!work) say(`${b.name} is waiting for a builder.`, 'bad', v.id);
       if (v.done >= v.need) {
         v.stage = 'live'; v.q = clamp(v.q, 20, 92); v.age = 0;
-        if (v.head) v.reg.ng.rev = cap(S, v, 'ng') * .18;
-        say(`${b.name} is live. Real customers can now say yes or no.`, 'good', v.id);
+        S.pending.push({ t: 'launch', v: v.id, reg: 'ng' }); say(`${b.name} is finished and ready for its first customers.`, 'good', v.id);
         for (const a of S.agents) if (a.role === 'sell' && !a.on) a.on = v.id;
       }
       continue;
@@ -463,7 +482,7 @@ export function endMonth(S) {
     rate = Math.min(.6, rate + (v.pushed ? .14 : 0)); v.pushed = false;
     for (const k in v.reg) {
       const r = v.reg[k];
-      if (r.setup > 0) { if (--r.setup === 0) { say(`${b.name} is open for business ${k === 'af' ? 'across Africa' : 'worldwide'}.`, 'good', v.id); if (k === 'gl') S.best = 'gl'; else if (S.best === 'ng') S.best = 'af'; } continue; }
+      if (r.setup > 0) { if (--r.setup === 0) { say(`${b.name} is open for business ${k === 'af' ? 'across Africa' : 'worldwide'}.`, 'good', v.id); S.pending.push({ t: 'launch', v: v.id, reg: k }); if (k === 'gl') S.best = 'gl'; else if (S.best === 'ng') S.best = 'af'; } continue; }
       const c = cap(S, v, k); r.rev += (c - r.rev) * (c > r.rev ? rate : .3);
     }
     const n = ventureNet(S, v);
@@ -482,11 +501,12 @@ export function endMonth(S) {
 
   // The world moves
   if (S.outage && --S.outage === 0) say('The power is back.', 'good');
-  S.drift *= .7; S.fx = clamp(S.fx * (1 + S.drift + (gauss(S) * .013 + .003) * S.mod.fxVol), 900, 4200);
+  S.drift *= .7; S.fx = clamp(S.fx * (1 + S.drift + S.slide + (gauss(S) * .013 + .003) * S.mod.fxVol), 900, 4200);
   if (Math.abs(S.fx - 1500) > 1) S.fx += (1550 - S.fx) * .01;
   S.trust = clamp(S.trust + (55 - S.trust) * .02 + (has(S, 'garden') ? 1.5 : 0) + S.agents.filter(a => a.trait === 'charming').length * .3
     + live(S).reduce((n, v) => n + (v.q - 50) / 90, 0));
   S.rival = clamp(S.rival + .9 * S.mod.rival, 0, 100);
+  rexMonth(S, say);
   S.hist.push({ m: S.month, cash: S.cash, rev, cost: c.total, value: value(S) });
 
   S.bills *= 1 + BILL_RATE;
@@ -512,6 +532,88 @@ export function endMonth(S) {
   }
   const report = { m: S.month, rev, cost: c, net: rev - c.total, cash: S.cash, news };
   S.month++;
-  if (!S.over) { refreshBoard(S); refreshPool(S); drawEvent(S); }
+  if (!S.over) { refreshBoard(S); refreshPool(S); checkMissions(S, say); drawEvent(S); }
   S.report = report; return report;
+}
+
+// ---------- Apex ----------
+function rexMonth(S, say) {
+  const quiet = S.tier < 3 || S.flags.truce > S.month;
+  for (const i of S.ideas.filter(i => i.eyed)) {
+    if (quiet || i.held) { i.eyed = 0; continue; }
+    if (i.fresh === S.month) continue; // you were testing it, so you get one more month
+    S.ideas = S.ideas.filter(x => x !== i); S.rex.took.push({ key: i.key, i, m: S.month }); S.flags['x' + i.key] = S.month;
+    say(`Apex took ${base(i).name} before you did.`, 'bad');
+  }
+  let goal = S.rival * 5e4;
+  for (const t of S.rex.took) { const age = S.month - t.m; if (age > 3) goal += t.i.P * fitCurve(t.i.d) * .7; if (age === 4) say(t.i.d < 45 ? `Apex launched ${base(t).name}. Nobody came. You had a lucky escape.` : `Apex launched ${base(t).name}, and it is doing well.`, t.i.d < 45 ? 'good' : 'bad'); }
+  goal *= 1 + S.month * .02 * S.mod.rival; S.rex.rev += (goal - S.rex.rev) * .2;
+  if (!quiet && rnd(S) < .16 + S.rival * .004) {
+    const i = S.ideas.filter(i => !i.held && !i.test && i.left > 1).sort((a, b) => b.mu * b.P - a.mu * a.P)[0];
+    if (i) { i.eyed = 1; say(`Apex has its eye on ${base(i).name}. Build it or test it this month, or lose it.`, 'bad', i.id); }
+  }
+}
+
+// ---------- favour cards and missions ----------
+export function drawCard(S, not = []) { const k = Object.keys(CARDS).filter(k => !not.includes(k) && !S.hand.includes(k) && (k !== 'spy' || S.rex.took.length) && (S.tier > 2 || !['truce', 'spy'].includes(k))); return pick(S, k); }
+export function offerCards(S, from) { const o = []; for (let i = 0; i < 3; i++) o.push(drawCard(S, o)); S.draft = { from, o }; }
+export function takeCard(S, k) { if (k) { if (S.hand.length >= HAND) return 'Your hand is full. Use one first.'; S.hand.push(k); } else S.cash += Math.max(4e5, unit(S) * .6); S.draft = null; return null; }
+export function playCard(S, k, id) {
+  if (!S.hand.includes(k) || !playable(S, k)) return 'Not right now';
+  const c = CARDS[k], list = targets(S, k), t = list?.find(x => x.id === id); if (list && !t) return 'Choose what to use it on';
+  c.f(S, t); S.hand.splice(S.hand.indexOf(k), 1); if (S.flags.refill) { S.flags.refill = 0; refreshBoard(S); } tally(S, 'cards'); return null;
+}
+export function newMissions(S) {
+  if (S.mode === 'story' && !S.ch) return;
+  while (S.missions.length < 2) {
+    const k = Object.keys(MISSIONS).filter(k => !S.missions.some(m => m.k === k) && !(S.flags['m' + k] > S.month - 8) && (!MISSIONS[k].when || MISSIONS[k].when(S))); if (!k.length) return;
+    const id = pick(S, k), M = MISSIONS[id]; S.missions.push({ k: id, left: 7, from: M.start ? M.start(S) : 0, goal: M.goal ? M.goal(S) : 0 }); S.flags['m' + id] = S.month;
+  }
+}
+function checkMissions(S, say) {
+  const won = S.missions.find(m => MISSIONS[m.k].at(S, m) >= MISSIONS[m.k].n);
+  for (const m of S.missions) m.left--;
+  if (won) { tally(S, 'missions'); offerCards(S, won.k); S.draft.m = won; }
+  S.missions = S.missions.filter(m => m !== won && m.left > 0); newMissions(S);
+}
+
+// ---------- things the player plays ----------
+// Launch day. Turn people over one at a time. The third fault closes the doors.
+export function launchDeck(S, p) {
+  const v = byId(S, p.v), faults = clamp((v.q < 45 ? 6 : v.q < 60 ? 5 : v.q < 78 ? 4 : 3) - (S.flags.calm ? 1 : 0), 2, 6), d = [];
+  for (let i = 0; i < 9; i++) d.push(3 + Math.floor(rnd(S) * 6)); for (let i = 0; i < faults; i++) d.push(0);
+  for (let i = d.length - 1; i > 0; i--) { const j = Math.floor(rnd(S) * (i + 1)); [d[i], d[j]] = [d[j], d[i]]; }
+  return { cards: d, faults };
+}
+export const LAUNCH = { quiet: 8, big: 25, full: 36 };
+export function finishLaunch(S, points) { // points: what was won, or null for a crash
+  const p = S.pending.shift(), v = byId(S, p.v), r = v?.reg[p.reg]; tally(S, 'launch'); if (!r) return;
+  const share = points === null ? 0 : Math.min(45, points + (v.head && p.reg === 'ng' ? 6 : 0)) / 100; r.rev = cap(S, v, p.reg) * share;
+  if (points === null) { tally(S, 'crash'); S.trust = clamp(S.trust - 4); v.q = clamp(v.q - 4); } else { if (points >= LAUNCH.big) { tally(S, 'crowd'); S.trust = clamp(S.trust + 2); } if (points >= LAUNCH.full) tally(S, 'full'); }
+}
+// Interview. Five people talk. How many truly have the problem depends on the real demand.
+export function talkSheet(S, i) {
+  const used = new Set(), o = []; const real = clamp(.08 + i.d / 100 * .85, .1, .9);
+  for (let n = 0; n < 5; n++) { const t = rnd(S) < real ? 1 : 0, l = SAYINGS.map((s, k) => [s, k]).filter(([s, k]) => s[0] === t && !used.has(k)), [s, k] = pick(S, l); used.add(k); o.push({ t: s[1], real: !!t }); }
+  return o;
+}
+export function finishTalk(S, id, right) { const i = S.ideas.find(x => x.id === id); if (i?.test) i.test.ear = right / 5; if (right >= 4) tally(S, 'sharp'); if (right === 5) tally(S, 'perfect'); }
+export function finishLights(S, score) { S.pending.shift(); S.outage = score >= .75 ? 0 : score >= .4 ? 1 : 2; if (!S.outage) { tally(S, 'lights'); S.trust = clamp(S.trust + 3); } return S.outage; }
+// Haggling. They have a limit you cannot see, but you can read them.
+export function openDeal(S, kind, offer, vid) { S.deal = { kind, offer, v: vid, up: 0, limit: .06 + rnd(S) * .6 + (S.flags.haggler ? .15 : 0), n: 0, said: 0 }; }
+export function pushDeal(S, hard) {
+  const d = S.deal; d.n++; d.up += hard ? .2 : .09;
+  if (d.up > d.limit && rnd(S) < (hard ? .85 : .55)) { d.gone = true; return 'gone'; }
+  const gap = d.limit - d.up; d.said = gap > .3 ? 0 : gap > .14 ? 1 : gap > 0 ? 2 : 3; return d.said;
+}
+export function closeDeal(S, take) {
+  const d = S.deal; S.deal = null; if (!take || d.gone) return 0; const n = d.offer * (1 + d.up); S.cash += n;
+  if (d.up > 0) tally(S, 'deal'); if (d.up >= .4) tally(S, 'hard');
+  if (d.kind === 'invest') S.own *= .85; if (d.kind === 'client') { const v = byId(S, d.v); if (v) v.q = clamp(v.q - 12); }
+  return n;
+}
+// For simulated players and for anyone who would rather not play these parts.
+export function settleQuietly(S) {
+  while (S.pending.length) S.pending[0].t === 'launch' ? finishLaunch(S, LAUNCH.quiet) : finishLights(S, .5);
+  if (S.deal) closeDeal(S, true); if (S.draft) takeCard(S, S.hand.length < HAND ? S.draft.o[0] : null);
 }

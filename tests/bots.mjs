@@ -1,5 +1,6 @@
 // Simulated players. They only use what a real player can see on screen.
 import * as E from '../src/engine.js';
+import * as X from '../src/extras.js';
 import * as St from '../src/story.js';
 export function careful(S) {
   const g = r => S.agents.filter(a => a.role === r).length, room = () => E.desks(S) - S.agents.length;
@@ -49,17 +50,19 @@ export function guesser(S) { // sensible with money, but trusts the pitch
   E.autoAssign(S);
 }
 export function answer(S, how) {
+  E.settleQuietly(S); for (const k of [...S.hand]) if (!S.event && X.playable(S, k)) E.playCard(S, k, X.targets(S, k)?.[0]?.id);
   let g = 0;
   while (S.event && g++ < 9) {
     const e = E.eventOf(S), x = E.eventCtx(S);
     const o = e.choices.map((c, n) => ({ n, c, q: c.q === undefined ? .5 : typeof c.q === 'function' ? c.q(S, x) : c.q })).filter(o => (!o.c.when || o.c.when(S, x)) && E.choiceCost(S, o.c) <= Math.max(0, S.cash));
     if (how === 'good') o.sort((a, b) => b.q - a.q); else if (how === 'bad') o.sort((a, b) => a.q - b.q); else o.sort(() => E.rnd(S) - .5);
     if (!E.choose(S, o[0].n)) throw Error('stuck on ' + S.event.id);
+    E.settleQuietly(S);
   }
 }
 export function play(opts, bot, how, max = 60) {
   const S = E.newGame(opts);
-  while (!S.over && S.month <= max) { bot(S); E.endMonth(S); if (S.event) answer(S, how); St.settle(S); if (S.flags.justWon) { S.flags.justWon = 0; break; }
+  while (!S.over && S.month <= max) { bot(S); E.endMonth(S); answer(S, how); St.settle(S); if (S.flags.justWon) { S.flags.justWon = 0; break; }
     if (!Number.isFinite(S.cash)) throw Error('cash is not a number'); }
   return S;
 }

@@ -13,6 +13,12 @@ A business decision game set in Lagos. Story mode has eight chapters. Free play 
 - `src/main.js`: screens and buttons. `src/art.js`: icons, portraits, map. `src/store.js`: saves and save codes. `src/sound.js`: sounds.
 - `sw.js`: keeps the game on the device for offline play. Change `VERSION` with every release, or installed copies will not update.
 
+## What keeps it varied (2.0.0)
+- `src/play.js`: launch day, interviews, the power-cut dash, haggling.
+- `src/extras.js`: favour cards, missions, seasons, founders, trophies.
+- Apex takes good ideas after one month's warning. Daily challenge: same game for everyone on that date, no server.
+- Saves from 1.0.0 still open (`upgrade` in the engine).
+
 ## Tests
 `npm test` checks the rules. `npm run balance` plays thousands of games with four kinds of simulated player and prints who wins.
 
