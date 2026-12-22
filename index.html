@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Venture Tower</title>
+<meta name="claude:search" content="Venture Tower is a business strategy game about running a start-up studio in Lagos. The player tests ideas, hires AI agents, builds products and adds floors to a 3D tower, through an eight-chapter story or free play. It looks like a sunny low-poly Lagos street with yellow danfo buses. Also a tycoon game, management simulation or decision-making game.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Start with one floor in Lagos. Test ideas, hire AI agents, and grow to the world without running out of cash.">
+<meta name="theme-color" content="#12302e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="css/game.css">
+</head>
+<body>
+<div id="app" data-view="title">
+  <header id="hud" hidden></header>
+  <main id="stage"><canvas id="world" aria-label="Your tower. Drag to turn it, pinch or scroll to zoom." role="img"></canvas><div id="plain" hidden></div><div id="goal"></div></main>
+  <section id="panel" hidden></section>
+  <nav id="dock" hidden></nav>
+</div>
+<div id="screen"><div class="boot"><h1>Venture Tower</h1><p>Putting the lights on…</p></div></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<noscript>This game needs JavaScript.</noscript>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,517 @@
+// Venture Tower rules. No screen code here, so the same file runs in the browser and in the tests.
+// Every figure in the game is invented. Money is in naira.
+import { IDEAS, EVENTS, NAMES } from './content.js';
+
+export const BASE_FX = 1500;
+
+export const ROLES = {
+  research: { name: 'Researcher', does: 'Runs customer interviews, paid pilots and market studies. One a month each.' },
+  build: { name: 'Builder', does: 'Builds the product you assign, then keeps improving it.' },
+  sell: { name: 'Seller', does: 'Brings customers to the product you assign.' },
+  money: { name: 'Bookkeeper', does: 'Trims running costs across the whole tower.' },
+  law: { name: 'Counsel', does: 'Softens the damage from rules, fines and disputes.' },
+};
+
+export const TRAITS = {
+  steady: { name: 'Steady', note: 'No surprises' },
+  quick: { name: 'Quick', note: 'Works 25% faster, rougher quality' },
+  careful: { name: 'Careful', note: 'Works 15% slower, better quality' },
+  thrifty: { name: 'Thrifty', note: 'Costs 25% less to run' },
+  charming: { name: 'Charming', note: 'Wins a little public trust each month' },
+};
+
+export const FLOORS = {
+  workshop: { name: 'Workshop', cost: 0, rent: 80e3, desks: 4, does: 'Where it all begins.' },
+  lab: { name: 'Research lab', cost: 1.5e6, rent: 90e3, desks: 3, does: 'Tests are a third more precise and one more idea reaches your board.' },
+  power: { name: 'Power room', cost: 1.8e6, rent: 60e3, desks: 1, does: 'Batteries and solar. Power cuts barely slow you and fuel costs halve.' },
+  sales: { name: 'Sales floor', cost: 2.5e6, rent: 130e3, desks: 4, does: 'Every product finds customers 30% faster.' },
+  finance: { name: 'Finance floor', cost: 2.5e6, rent: 110e3, desks: 3, does: 'Half your dollar costs are protected from rate swings. Loans cost a third less.' },
+  legal: { name: 'Legal floor', cost: 2.5e6, rent: 110e3, desks: 3, does: 'Rules, fines and disputes hurt 60% less.' },
+  africa: { name: 'Africa desk', cost: 6e6, rent: 250e3, desks: 4, does: 'Lets your products open in other African countries.' },
+  global: { name: 'Global desk', cost: 20e6, rent: 700e3, desks: 5, does: 'Lets products that work across Africa open worldwide, earning dollars.' },
+  garden: { name: 'Roof garden', cost: 12e6, rent: 200e3, desks: 0, does: 'Public trust rises every month. The neighbours love it.' },
+};
+
+export const TESTS = {
+  survey: { name: 'Quick survey', cost: 80e3, sd: 19, bias: 12, needs: false, note: 'Cheap. People are polite, so answers run high.' },
+  talk: { name: 'Interviews', cost: 220e3, sd: 10, bias: 0, needs: true, note: 'A researcher listens to real customers.' },
+  pilot: { name: 'Paid pilot', cost: 550e3, sd: 4.5, bias: 0, needs: true, note: 'Customers pay up front. The clearest answer, and a head start on sales.' },
+};
+
+export const REGIONS = {
+  ng: { name: 'Nigeria', mult: 1, fixed: 120e3, share: .12 },
+  af: { name: 'Africa', mult: 3, fixed: 420e3, share: .24, cost: 3e6, months: 2, floor: 'africa' },
+  gl: { name: 'Worldwide', mult: 7, fixed: 2e6, share: .4, cost: 16e6, months: 3, floor: 'global' },
+};
+export const LANDMARKS = {
+  school: { name: 'Coding school', cost: 80e6, months: 4, does: 'Upgrading an agent costs half. Trust rises.', trust: 8 },
+  solar: { name: 'Solar for the street', cost: 200e6, months: 6, does: 'Power cuts never touch the tower again.', trust: 12 },
+  clinic: { name: 'Free clinic', cost: 450e6, months: 7, does: 'Public trust never falls below 60.', trust: 15 },
+  cable: { name: 'Undersea cable', cost: 1e9, months: 9, does: 'Products grow a quarter faster everywhere.', trust: 6 },
+  space: { name: 'Lagos space lab', cost: 3e9, months: 12, does: 'The first thing anyone draws when they draw the city.', trust: 20 },
+};
+export const PAY = [0, 150e3, 600e3, 2.5e6, 10e6];
+export const BILL_RATE = .012; // savings grow this much a month
+export const DOLLAR_FEE = .03;
+export const STUDY_COST = 450e3;
+
+export const PRICES = {
+  low: { name: 'Low', note: 'Customers come faster and rivals bite less' },
+  fair: { name: 'Fair', note: 'The safe middle' },
+  high: { name: 'High', note: 'Pays off only when people truly want it' },
+};
+
+export const LEVELS = {
+  calm: { name: 'Calm', note: 'Gentle events, forgiving costs', mod: { noise: .8, cost: .85, growth: 1.15, harm: .6, rate: .4, fxVol: .5, rival: .5 } },
+  fair: { name: 'Fair', note: 'The way it is meant to be played', mod: {} },
+  rough: { name: 'Rough', note: 'More events, noisier tests, a hungry rival', mod: { noise: 1.2, cost: 1.12, growth: .92, harm: 1.3, rate: 1.3, fxVol: 1.5, rival: 1.5 } },
+  brutal: { name: 'Brutal', note: 'No rescue when the cash runs out', mod: { noise: 1.35, cost: 1.17, growth: .86, harm: 1.6, rate: 1.6, fxVol: 2, rival: 2 }, noRescue: true },
+};
+
+const MOD = { noise: 1, cost: 1, growth: 1, harm: 1, rate: 1, fxVol: 1, rival: 1, diesel: 1, interest: 1 };
+
+// ---------- chance ----------
+export function rnd(S) {
+  S.r = (S.r + 0x6D2B79F5) | 0;
+  let t = Math.imul(S.r ^ (S.r >>> 15), 1 | S.r);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+export const gauss = S => Math.sqrt(-2 * Math.log(1 - rnd(S))) * Math.cos(2 * Math.PI * rnd(S));
+export const pick = (S, a) => a[Math.floor(rnd(S) * a.length)];
+export const clamp = (x, a = 0, b = 100) => Math.max(a, Math.min(b, x));
+const rr = (S, a, b) => a + rnd(S) * (b - a);
+const round = (x, to = 1e4) => Math.round(x / to) * to;
+
+// ---------- set-up ----------
+export function newGame(o = {}) {
+  const S = {
+    v: 1, mode: o.mode || 'free', ch: o.ch ?? null, level: o.level || 'fair', month: 1,
+    cash: o.cash ?? 10e6, debt: o.debt ?? 0, fx: o.fx ?? BASE_FX, drift: 0, trust: o.trust ?? 50, own: 1,
+    r: (o.seed ?? 1) | 0, seed: (o.seed ?? 1) | 0, nid: 1, mod: { ...MOD }, noRescue: !!o.noRescue,
+    floors: ['workshop', ...(o.floors || [])], agents: [], pool: [], ideas: [], ventures: [],
+    outage: 0, rival: o.rival ?? 10, event: null, queue: [], scripted: o.scripted || {}, only: o.only || null,
+    seen: {}, flags: {}, dec: [], hist: [], news: [], over: null, tier: o.tier ?? 9, deadline: o.deadline || 0,
+    lastNet: null, bills: 0, usd: 0, fund: 0, fundLast: 0, pay: 0, purse: 0, unpaid: 0, built: [], project: null, best: 'ng',
+  };
+  for (const m of [LEVELS[S.level].mod, ...(o.mods || [])]) for (const k in m) S.mod[k] *= m[k];
+  if (LEVELS[S.level].noRescue) S.noRescue = true;
+  for (const a of o.agents || []) S.agents.push(makeAgent(S, a[0], a[1], a[2]));
+  for (const v of o.ventures || []) seedVenture(S, v);
+  for (const i of o.ideas || []) S.ideas.push(makeIdea(S, i));
+  if (S.mode === 'free') S.ideas.push(makeIdea(S, { d: 64 + rnd(S) * 16, left: 5 })); // there is always one good idea at the start
+  refreshBoard(S); refreshPool(S);
+  S.ideas.sort((a, b) => a.key < b.key ? -1 : 1);
+  autoAssign(S);
+  S.hist.push({ m: 0, cash: S.cash, rev: monthlyRevenue(S), value: value(S) });
+  return S;
+}
+
+export function makeAgent(S, role, skill, trait) {
+  const used = new Set([...S.agents, ...S.pool].map(a => a.name));
+  const free = NAMES.filter(n => !used.has(n));
+  return { id: S.nid++, name: free.length ? pick(S, free) : 'Unit ' + S.nid, role, skill, trait: trait || 'steady', on: null };
+}
+
+export function makeIdea(S, o = {}) {
+  const have = new Set([...S.ideas, ...S.ventures].map(i => i.key));
+  const opts = IDEAS.filter(i => !have.has(i.key) && !(S.flags['x' + i.key] > S.month - 14));
+  const b = o.key ? IDEAS.find(i => i.key === o.key) : pick(S, opts.length ? opts : IDEAS);
+  const d = o.d ?? clamp(48 + gauss(S) * 21, 5, 96);
+  const i = {
+    id: S.nid++, key: b.key, stage: 'idea', d,
+    af: o.af ?? clamp(b.travel + gauss(S) * 20, 5, 96), gl: o.gl ?? clamp(b.travel - 6 + gauss(S) * 22, 5, 96),
+    P: o.P ?? round(b.size * 1.2 * rr(S, .8, 1.25) * 1e6, 1e5), work: o.work ?? Math.round(b.work * rr(S, .85, 1.2)),
+    mu: 0, sd: 24, tests: [], left: o.left ?? 4, test: null, know: {},
+  };
+  i.mu = clamp(o.mu ?? d + 5 + gauss(S) * 20 * S.mod.noise, 8, 92);
+  return i;
+}
+export const base = i => IDEAS.find(b => b.key === i.key);
+
+function seedVenture(S, o) {
+  const v = makeIdea(S, o);
+  Object.assign(v, { stage: 'live', q: o.q ?? 60, price: 'fair', done: v.work, need: v.work, pressure: 0, age: o.age ?? 6, bad: 0, spent: 0, reg: { ng: { rev: 0 } } });
+  v.reg.ng.rev = cap(S, v, 'ng') * (o.share ?? .6);
+  v.sd = 5; v.mu = v.d;
+  if (o.afShare) v.reg.af = { rev: cap(S, v, 'af') * o.afShare, setup: 0 };
+  S.ventures.push(v);
+}
+
+function refreshBoard(S) {
+  S.ideas = S.ideas.filter(i => {
+    if (i.left > 0 || i.test) return true;
+    S.flags['x' + i.key] = S.month;
+    if (i.tests.some(t => t !== 'survey') && i.mu >= 62 && S.cash > 2e6)
+      judge(S, 'courage', 0, `You had good evidence for ${base(i).name} and let it expire.`);
+    return false;
+  });
+  const n = 3 + (S.floors.includes('lab') ? 1 : 0);
+  while (S.ideas.length < n) S.ideas.push(makeIdea(S, { left: 3 + Math.floor(rnd(S) * 3) }));
+}
+function refreshPool(S) {
+  S.pool = [];
+  const roles = Object.keys(ROLES), have = r => S.agents.some(a => a.role === r);
+  const want = ['research', 'build', 'sell'].filter(r => !have(r));
+  for (let k = 0; k < 4; k++) {
+    const role = want.length ? want.shift() : pick(S, [...roles, 'build', 'sell']);
+    S.pool.push(makeAgent(S, role, 1 + Math.floor(rnd(S) * rnd(S) * 3 + rnd(S) * 2.4), pick(S, Object.keys(TRAITS))));
+  }
+}
+
+// ---------- reading the state ----------
+export const has = (S, f) => S.floors.includes(f);
+export const desks = S => S.floors.reduce((n, f) => n + FLOORS[f].desks, 0);
+export const live = S => S.ventures.filter(v => v.stage === 'live');
+export const byId = (S, id) => S.ventures.find(v => v.id === id) || S.ideas.find(v => v.id === id);
+export const fitCurve = d => Math.pow(clamp((d - 20) / 80, 0, 1), 1.12);
+export const fit = (v, reg) => reg === 'ng' ? v.d : reg === 'af' ? .35 * v.d + .65 * v.af : .25 * v.d + .75 * v.gl;
+// The share a careful person would expect, given how unsure we still are.
+export const range = i => [clamp(i.mu - 1.2 * i.sd), clamp(i.mu + 1.2 * i.sd)].map(Math.round);
+export const earn = (i, d, mult = 1) => i.P * mult * fitCurve(d) * .95;
+export const WORTH = 46; // the demand at which a typical product starts to pay for its own team
+
+const law = S => clamp(S.agents.filter(a => a.role === 'law').reduce((n, a) => n + a.skill * .07, 0) + (has(S, 'legal') ? .6 : 0), 0, .85);
+export const legalShield = law;
+export const saving = S => Math.min(.25, S.agents.filter(a => a.role === 'money').reduce((n, a) => n + a.skill * .025, 0));
+
+export function agentCost(S, a) {
+  const usd = (40 + 42 * a.skill) * (a.trait === 'thrifty' ? .75 : 1) * S.mod.cost;
+  const fx = has(S, 'finance') ? BASE_FX + (S.fx - BASE_FX) * .5 : S.fx;
+  return usd * fx;
+}
+
+// Tastes move on. After two years a product fades, slower when builders keep it excellent.
+export const freshness = v => v.age > 24 ? Math.max(.35, 1 - (v.age - 24) * (v.q > 80 ? .008 : .02)) : 1;
+export function cap(S, v, reg) {
+  const f = fit(v, reg), pr = v.price;
+  const p = pr === 'fair' ? 1 : pr === 'low' ? .88 : clamp(.62 + (f - 40) * .015, .5, 1.25);
+  const q = .55 + .65 * (v.q / 100), t = .8 + .4 * (S.trust / 100);
+  const press = 1 - v.pressure * (pr === 'low' ? .5 : 1);
+  return v.P * REGIONS[reg].mult * fitCurve(f) * p * q * t * press * freshness(v);
+}
+export const regionRevenue = (S, v, k) => {
+  const r = v.reg[k]; if (!r || r.setup > 0) return 0;
+  const fx = S.fx / BASE_FX;
+  return r.rev * (k === 'ng' ? 1 : k === 'af' ? 1 + .5 * (fx - 1) : fx);
+};
+export const ventureRevenue = (S, v) => v.stage === 'live' ? Object.keys(v.reg).reduce((n, k) => n + regionRevenue(S, v, k), 0) : 0;
+export const monthlyRevenue = S => S.ventures.reduce((n, v) => n + ventureRevenue(S, v), 0);
+// Every product past the third makes all of them dearer to look after.
+export const spread = S => 1 + .15 * Math.max(0, live(S).length - 3);
+export function ventureCost(S, v) {
+  if (v.stage === 'building') return 100e3 * S.mod.cost;
+  const b = base(v), fx = 1 + (b.dollar ? .8 : .2) * (S.fx / BASE_FX - 1) * (has(S, 'finance') ? .5 : 1);
+  return Object.keys(v.reg).reduce((n, k) => n + REGIONS[k].fixed * S.mod.cost * spread(S) + regionRevenue(S, v, k) * REGIONS[k].share, 0) * fx;
+}
+export const ventureTeam = (S, v) => S.agents.filter(a => a.on === v.id);
+// What a product adds after its own costs and the agents assigned to it.
+export const ventureNet = (S, v) => ventureRevenue(S, v) - ventureCost(S, v) - ventureTeam(S, v).reduce((n, a) => n + agentCost(S, a), 0);
+
+export function costs(S) {
+  const agents = S.agents.reduce((n, a) => n + agentCost(S, a), 0);
+  const rent = S.floors.reduce((n, f) => n + FLOORS[f].rent, 0) * S.mod.cost;
+  const fuel = S.floors.length * 32e3 * S.mod.diesel * (S.outage ? 2.2 : 1) * (has(S, 'power') ? .5 : 1);
+  const products = S.ventures.reduce((n, v) => n + (v.stage === 'dropped' ? 0 : ventureCost(S, v)), 0);
+  const s = 1 - saving(S);
+  const interest = S.debt * rateOf(S);
+  return { agents: agents * s, rent: rent * s, fuel: fuel * s, products: products * s, interest, pay: PAY[S.pay], total: (agents + rent + fuel + products) * s + interest + PAY[S.pay] };
+}
+export const rateOf = S => .035 * S.mod.interest * (has(S, 'finance') ? .67 : 1);
+export const net = S => monthlyRevenue(S) - costs(S).total;
+export const runway = S => { const n = net(S); return n >= 0 ? Infinity : Math.max(0, (S.cash + reserves(S)) / -n); };
+export const creditLimit = S => Math.max(0, round(Math.max(2e6, 3 * monthlyRevenue(S)) - S.debt, 1e5));
+export const value = S => (S.cash + reserves(S) - S.debt + Math.max(0, live(S).reduce((n, v) => n + ventureRevenue(S, v) - ventureCost(S, v), 0)) * 18) * S.own;
+export const unit = S => round(Math.max(200e3, .22 * monthlyRevenue(S) + .02 * Math.max(0, S.cash)), 5e4);
+export const top = S => live(S).sort((a, b) => ventureRevenue(S, b) - ventureRevenue(S, a))[0];
+
+// ---------- decision record ----------
+export function judge(S, kind, good, text) { S.dec.push({ m: S.month, kind, good, text }); }
+export const TRAITS_JUDGED = {
+  evidence: { name: 'Evidence', ask: 'Did you find out before you spent?' },
+  cash: { name: 'Cash care', ask: 'Did you keep enough months in the bank?' },
+  courage: { name: 'Courage', ask: 'Did you act when the evidence was good?' },
+  letgo: { name: 'Letting go', ask: 'Did you stop what was not working?' },
+  ready: { name: 'Handling trouble', ask: 'Did you answer events with a clear head?' },
+};
+export function decisionScore(S) {
+  const by = {};
+  for (const k in TRAITS_JUDGED) {
+    const d = S.dec.filter(x => x.kind === k);
+    by[k] = d.length ? Math.round(100 * d.reduce((n, x) => n + x.good, 0) / d.length) : null;
+  }
+  const got = Object.values(by).filter(x => x !== null);
+  return { by, total: got.length ? Math.round(got.reduce((a, b) => a + b, 0) / got.length) : 0 };
+}
+
+// ---------- things the player does. Each returns null, or why it cannot be done. ----------
+const spend = (S, n) => { S.cash -= n; };
+const short = 'Not enough cash';
+
+export const freeResearchers = S => {
+  const busy = S.ideas.filter(i => i.test && TESTS[i.test.kind].needs).length + S.ventures.filter(v => v.study).length;
+  return Math.max(0, S.agents.filter(a => a.role === 'research').length - busy);
+};
+export function testIdea(S, id, kind) {
+  const i = S.ideas.find(x => x.id === id), t = TESTS[kind];
+  if (!i) return 'That idea has gone';
+  if (i.test) return 'Already being tested this month';
+  if (S.cash < t.cost) return short;
+  if (t.needs && freeResearchers(S) < 1) return 'Needs a free researcher';
+  spend(S, t.cost); i.test = { kind }; return null;
+}
+export function passIdea(S, id) {
+  const i = S.ideas.find(x => x.id === id); if (!i) return 'That idea has gone';
+  if (i.tests.length) judge(S, 'letgo', i.mu < 52 ? 1 : .3, i.mu < 52 ? `You tested ${base(i).name}, saw weak demand and walked away.` : `You walked away from ${base(i).name} although the evidence looked good.`);
+  S.flags['x' + i.key] = S.month;
+  S.ideas = S.ideas.filter(x => x !== i); return null;
+}
+export const buildCost = (i, full) => round((full ? .13 : .1) * i.P + 1e5, 5e4);
+export function buildIdea(S, id, full) {
+  const i = S.ideas.find(x => x.id === id); if (!i) return 'That idea has gone';
+  if (i.test) return 'Wait for the test to finish';
+  if (!S.agents.some(a => a.role === 'build')) return 'Hire a builder first';
+  const c = buildCost(i, full); if (S.cash < c) return short;
+  spend(S, c);
+  const strong = i.tests.some(t => t !== 'survey'), [lo, hi] = range(i);
+  judge(S, 'evidence', strong ? 1 : i.tests.length ? .35 : 0, strong ? `You built ${base(i).name} after testing it with real customers.`
+    : i.tests.length ? `You built ${base(i).name} on a survey alone. Surveys flatter.` : `You built ${base(i).name} without testing it. Demand could have been anywhere from ${lo} to ${hi}.`);
+  if (strong && i.mu >= 58) judge(S, 'courage', 1, `You backed ${base(i).name} once the evidence was good.`);
+  if (strong && i.mu < 42) judge(S, 'evidence', 0, `Your own test of ${base(i).name} said few people wanted it, and you built it anyway.`);
+  Object.assign(i, { stage: 'building', full: !!full, q: full ? 62 : 40, price: 'fair', done: 0, need: Math.round(i.work * (full ? 1 : .6)), pressure: 0, age: 0, bad: 0, spent: c, reg: { ng: { rev: 0 } } });
+  S.ideas = S.ideas.filter(x => x !== i); S.ventures.push(i); autoAssign(S); return null;
+}
+export function dropVenture(S, id) {
+  const v = S.ventures.find(x => x.id === id); if (!v || v.stage === 'dropped') return 'Already closed';
+  const n = ventureNet(S, v), growing = v.stage === 'live' && v.age < 4;
+  if (v.stage === 'live') {
+    judge(S, 'letgo', n < 0 && !growing ? 1 : n < 0 ? .6 : .1, n < 0 ? `You closed ${base(v).name} when it was losing money.` : `You closed ${base(v).name} while it was paying its way.`);
+    S.trust = clamp(S.trust - 3);
+  } else judge(S, 'letgo', v.mu < 50 ? 1 : .4, `You stopped building ${base(v).name}.`);
+  v.stage = 'dropped'; v.study = null;
+  for (const a of S.agents) if (a.on === id) a.on = null;
+  S.flags['x' + v.key] = S.month; autoAssign(S); return null;
+}
+export function setPrice(S, id, p) { const v = byId(S, id); if (v && PRICES[p]) v.price = p; return null; }
+export const pushCost = (S, v) => round(Math.max(250e3, ventureRevenue(S, v) * .35), 5e4);
+export function pushSales(S, id) {
+  const v = byId(S, id), c = pushCost(S, v);
+  if (v.stage !== 'live') return 'Launch it first'; if (v.pushed) return 'One campaign a month'; if (S.cash < c) return short;
+  spend(S, c); v.pushed = true; return null;
+}
+export function study(S, id, reg) {
+  const v = byId(S, id); if (S.cash < STUDY_COST) return short;
+  if (v.study) return 'Study already running'; if (freeResearchers(S) < 1) return 'Needs a free researcher';
+  spend(S, STUDY_COST); v.study = reg; return null;
+}
+export function expandBlock(S, v, reg) {
+  const R = REGIONS[reg];
+  if (v.reg[reg]) return 'Already there';
+  if (!has(S, R.floor)) return `Build the ${FLOORS[R.floor].name} first`;
+  if (reg === 'gl' && !(v.reg.af && v.reg.af.setup === 0)) return 'Prove it across Africa first';
+  if (v.reg.ng.rev < .35 * cap(S, v, 'ng')) return 'Win more customers in Nigeria first';
+  return S.cash < R.cost ? short : null;
+}
+export function expand(S, id, reg) {
+  const v = byId(S, id), no = expandBlock(S, v, reg); if (no) return no;
+  spend(S, REGIONS[reg].cost); v.reg[reg] = { rev: 0, setup: REGIONS[reg].months };
+  const k = v.know[reg];
+  judge(S, 'evidence', k === undefined ? .15 : 1, k === undefined ? `You took ${base(v).name} into a new market without studying it.` : `You studied the new market before taking ${base(v).name} there.`);
+  if (k >= 55) judge(S, 'courage', 1, `You expanded ${base(v).name} when the study looked good.`);
+  return null;
+}
+export function hire(S, id) {
+  const a = S.pool.find(x => x.id === id); if (!a) return 'Already hired';
+  if (S.agents.length >= desks(S)) return 'No free desk. Add a floor.';
+  const c = agentCost(S, a); if (S.cash < c) return short;
+  spend(S, c); S.pool = S.pool.filter(x => x !== a); S.agents.push(a); autoAssign(S); return null;
+}
+export function fire(S, id) { S.agents = S.agents.filter(a => a.id !== id); return null; }
+export const trainCost = (S, a) => round(agentCost(S, a) * 2.2 * (S.built.includes('school') ? .5 : 1), 1e4);
+export function train(S, id) {
+  const a = S.agents.find(x => x.id === id); if (a.skill >= 5) return 'Already at the top';
+  if (a.trained === S.month) return 'One upgrade a month'; const c = trainCost(S, a); if (S.cash < c) return short;
+  spend(S, c); a.skill++; a.trained = S.month; return null;
+}
+export function assign(S, aid, vid) { const a = S.agents.find(x => x.id === aid); if (a) a.on = vid || null; return null; }
+export function autoAssign(S) {
+  // A product under construction with nobody on it borrows a builder from a finished one.
+  for (const v of S.ventures) if (v.stage === 'building' && !ventureTeam(S, v).some(a => a.role === 'build')) {
+    const a = S.agents.filter(a => a.role === 'build' && byId(S, a.on)?.stage !== 'building').sort((x, y) => !!x.on - !!y.on || y.skill - x.skill)[0];
+    if (a) a.on = v.id;
+  }
+  for (const a of S.agents) {
+    if (a.on && !S.ventures.some(v => v.id === a.on && v.stage !== 'dropped')) a.on = null;
+    if (a.on || !['build', 'sell'].includes(a.role)) continue;
+    const c = S.ventures.filter(v => v.stage !== 'dropped' && (a.role === 'build' || v.stage === 'live'));
+    c.sort((x, y) => (a.role === 'build' ? (y.stage === 'building') - (x.stage === 'building') : 0)
+      || ventureTeam(S, x).filter(b => b.role === a.role).length - ventureTeam(S, y).filter(b => b.role === a.role).length || y.mu * y.P - x.mu * x.P);
+    if (c[0]) a.on = c[0].id;
+  }
+}
+export function buyFloor(S, f) {
+  if (has(S, f)) return 'Already built'; if (f === 'global' && !has(S, 'africa')) return 'Build the Africa desk first';
+  if (S.cash < FLOORS[f].cost) return short;
+  spend(S, FLOORS[f].cost); S.floors.push(f);
+  if (runway(S) < 3) judge(S, 'cash', .1, `You added the ${FLOORS[f].name} with under three months of cash left.`);
+  if (f === 'lab') refreshBoard(S); return null;
+}
+export function borrow(S, n) { n = Math.min(n, creditLimit(S)); if (n <= 0) return 'The bank will not lend more'; S.debt += n; S.cash += n; return null; }
+export function save(S, n) { n = Math.min(n, S.cash); if (n <= 0) return short; S.cash -= n; S.bills += n; return null; }
+export function unsave(S, n) { n = Math.min(n, S.bills); if (n <= 0) return 'Nothing saved'; S.bills -= n; S.cash += n; return null; }
+export function buyUsd(S, n) { n = Math.min(n, S.cash); if (n <= 0) return short; S.cash -= n; S.usd += n * (1 - DOLLAR_FEE) / S.fx; return null; }
+export function sellUsd(S, n) { n = Math.min(n, S.usd * S.fx); if (n <= 1) return 'No dollars held'; S.usd = Math.max(0, S.usd - n / S.fx); S.cash += n; return null; }
+export function buyFund(S, n) { n = Math.min(n, S.cash); if (n <= 0) return short; S.cash -= n; S.fund += n; return null; }
+export function sellFund(S, n) { n = Math.min(n, S.fund); if (n <= 1) return 'Nothing invested'; S.fund -= n; S.cash += n; return null; }
+export const reserves = S => S.bills + S.usd * S.fx + S.fund;
+export function setPay(S, n) { S.pay = n; return null; }
+export function startLandmark(S, k) {
+  if (S.built.includes(k)) return 'Already built'; if (S.project) return 'One landmark at a time'; if (S.cash < LANDMARKS[k].cost) return short;
+  spend(S, LANDMARKS[k].cost); S.project = { k, left: LANDMARKS[k].months }; return null;
+}
+export function repay(S, n) { n = Math.min(n, S.debt, S.cash); if (n <= 0) return S.debt ? short : 'Nothing owed'; S.debt -= n; S.cash -= n; return null; }
+
+// ---------- events ----------
+export const eventOf = S => S.event && EVENTS[S.event.id];
+export function eventCtx(S) {
+  const c = S.event.ctx || {};
+  return { v: S.ventures.find(v => v.id === c.v && v.stage !== 'dropped') || top(S), a: S.agents.find(a => a.id === c.a) || S.agents[0], u: c.u || unit(S), h: S.mod.harm, shield: 1 - law(S) };
+}
+export function raise(S, id) {
+  const e = EVENTS[id]; if (!e || (e.when && !e.when(S))) return false;
+  const v = e.about ? e.about(S) : top(S);
+  S.event = { id, ctx: { v: v?.id, a: S.agents.length ? pick(S, S.agents).id : null, u: unit(S) } };
+  S.seen[id] = S.month; return true;
+}
+export const choiceCost = (S, c) => c.cost ? round(c.cost(S, eventCtx(S)), 1e4) : 0;
+export function choose(S, n) {
+  const e = eventOf(S), c = e.choices[n], x = eventCtx(S), cost = choiceCost(S, c);
+  if (c.when && !c.when(S, x)) return null; if (cost && cost > S.cash) return null;
+  S.cash -= cost;
+  const out = c.f(S, x) || '';
+  if (c.q !== undefined) { const q = typeof c.q === 'function' ? c.q(S, x) : c.q; judge(S, 'ready', q, `${typeof e.title === 'function' ? e.title(S, x) : e.title}: ${c.t.replace(/\.$/, '')}.`); }
+  S.trust = clamp(S.trust); S.event = null;
+  while (!S.event && S.queue.length && !S.over) raise(S, S.queue.shift());
+  return { text: out };
+}
+function drawEvent(S) {
+  const sc = S.scripted[S.month];
+  if (sc) for (const id of [].concat(sc)) S.queue.push(id);
+  if (!S.queue.length && rnd(S) < .42 * S.mod.rate && S.month > 2) {
+    const c = Object.entries(EVENTS).filter(([id, e]) => e.w && (e.tier || 1) <= S.tier && (!S.seen[id] || S.month - S.seen[id] > (e.gap || 9)) && (!e.when || e.when(S)));
+    let t = rnd(S) * c.reduce((n, [, e]) => n + e.w, 0);
+    for (const [id, e] of c) if ((t -= e.w) < 0) { S.queue.push(id); break; }
+  }
+  while (!S.event && S.queue.length) raise(S, S.queue.shift());
+}
+
+// ---------- the month ----------
+const eff = (a, kind) => (a.skill * .9 + 1.8) * (a.trait === 'quick' ? 1.25 : a.trait === 'careful' ? .85 : 1);
+
+export function endMonth(S) {
+  if (S.over || S.event) return null;
+  const news = [], say = (t, tone = '', id) => news.push({ t, tone, id });
+  const slow = S.outage ? (has(S, 'power') ? .95 : .5) : 1;
+  const sharp = S.mod.noise * (has(S, 'lab') ? .67 : 1);
+
+  // Tests report back
+  const team = S.agents.filter(a => a.role === 'research').sort((a, b) => b.skill - a.skill);
+  let rI = 0;
+  for (const i of S.ideas) {
+    i.left--;
+    if (!i.test) continue;
+    const t = TESTS[i.test.kind], who = t.needs ? team[rI++ % team.length] : null;
+    const sd = Math.max(2.5, (t.sd - (who ? who.skill * .8 : 0)) * sharp);
+    const seen = clamp(i.d + t.bias + gauss(S) * sd, 2, 98);
+    const w = 1 / (sd * sd), w0 = 1 / (i.sd * i.sd), old = i.mu;
+    i.mu = (i.mu * w0 + seen * w) / (w0 + w); i.sd = Math.sqrt(1 / (w0 + w));
+    i.tests.push(i.test.kind); i.left = Math.max(i.left, 3);
+    if (i.test.kind === 'pilot') i.head = true;
+    i.test = null; const [lo, hi] = range(i);
+    say(`${base(i).name}: ${t.name.toLowerCase()} puts demand at ${lo} to ${hi}${i.mu < old - 6 ? ', lower than the pitch' : i.mu > old + 6 ? ', higher than the pitch' : ''}.`, i.mu >= 58 ? 'good' : i.mu < WORTH ? 'bad' : '', i.id);
+  }
+
+  // Products
+  for (const v of S.ventures) {
+    if (v.stage === 'dropped') continue;
+    const crew = ventureTeam(S, v), b = base(v);
+    const work = crew.filter(a => a.role === 'build').reduce((n, a) => n + eff(a), 0) * slow;
+    if (v.study) {
+      const who = team[0], reg = v.study;
+      v.know[reg] = Math.round(clamp(fit(v, reg) + gauss(S) * Math.max(2, 9 - (who?.skill || 0)) * sharp, 2, 98)); v.study = null;
+      say(`The market study for ${b.name} puts demand ${reg === 'af' ? 'across Africa' : 'worldwide'} near ${v.know[reg]}.`, v.know[reg] >= 55 ? 'good' : 'bad', v.id);
+    }
+    if (v.stage === 'building') {
+      v.done += work;
+      for (const a of crew) if (a.role === 'build') v.q += (a.trait === 'quick' ? -2.5 : a.trait === 'careful' ? 3 : 0) + (a.skill - 2) * .8;
+      v.spent += ventureCost(S, v);
+      if (!work) say(`${b.name} is waiting for a builder.`, 'bad', v.id);
+      if (v.done >= v.need) {
+        v.stage = 'live'; v.q = clamp(v.q, 20, 92); v.age = 0;
+        if (v.head) v.reg.ng.rev = cap(S, v, 'ng') * .18;
+        say(`${b.name} is live. Real customers can now say yes or no.`, 'good', v.id);
+        for (const a of S.agents) if (a.role === 'sell' && !a.on) a.on = v.id;
+      }
+      continue;
+    }
+    v.age++;
+    v.q = clamp(v.q + (work ? Math.min(4, work * .45) * (1 - v.q / 105) : -2) + (b.power && S.outage && !has(S, 'power') ? -3 : 0), 10, 96);
+    v.pressure = Math.max(0, v.pressure - .025);
+    const sell = crew.filter(a => a.role === 'sell').reduce((n, a) => n + eff(a), 0);
+    const on = Object.keys(v.reg).filter(k => !v.reg[k].setup).length;
+    let rate = (.03 + sell * .055) * (has(S, 'sales') ? 1.3 : 1) * (S.built.includes('cable') ? 1.25 : 1) * (S.unpaid > 8 ? .93 : 1) * S.mod.growth * (v.price === 'low' ? 1.4 : v.price === 'high' ? .85 : 1) * slow / (1 + .35 * (on - 1));
+    rate = Math.min(.6, rate + (v.pushed ? .14 : 0)); v.pushed = false;
+    for (const k in v.reg) {
+      const r = v.reg[k];
+      if (r.setup > 0) { if (--r.setup === 0) { say(`${b.name} is open for business ${k === 'af' ? 'across Africa' : 'worldwide'}.`, 'good', v.id); if (k === 'gl') S.best = 'gl'; else if (S.best === 'ng') S.best = 'af'; } continue; }
+      const c = cap(S, v, k); r.rev += (c - r.rev) * (c > r.rev ? rate : .3);
+    }
+    const n = ventureNet(S, v);
+    if (n < 0 && v.age >= 5) {
+      v.bad++;
+      if (v.bad === 3) say(`${b.name} has lost money three months running. Fix it or let it go.`, 'bad', v.id);
+      if (v.bad % 4 === 0) judge(S, 'letgo', 0, `You kept ${b.name} going after ${v.bad} losing months.`);
+    } else v.bad = 0;
+  }
+
+  // Money
+  const rev = monthlyRevenue(S), c = costs(S);
+  S.cash += rev - c.total; S.lastNet = rev - c.total;
+  const months = runway(S);
+  judge(S, 'cash', months >= 5 ? 1 : months >= 3 ? .6 : months >= 1.5 ? .25 : 0, months < 3 ? `You ended the month with ${months.toFixed(1)} months of cash left.` : '');
+
+  // The world moves
+  if (S.outage && --S.outage === 0) say('The power is back.', 'good');
+  S.drift *= .7; S.fx = clamp(S.fx * (1 + S.drift + (gauss(S) * .013 + .003) * S.mod.fxVol), 900, 4200);
+  if (Math.abs(S.fx - 1500) > 1) S.fx += (1550 - S.fx) * .01;
+  S.trust = clamp(S.trust + (55 - S.trust) * .02 + (has(S, 'garden') ? 1.5 : 0) + S.agents.filter(a => a.trait === 'charming').length * .3
+    + live(S).reduce((n, v) => n + (v.q - 50) / 90, 0));
+  S.rival = clamp(S.rival + .9 * S.mod.rival, 0, 100);
+  S.hist.push({ m: S.month, cash: S.cash, rev, cost: c.total, value: value(S) });
+
+  S.bills *= 1 + BILL_RATE;
+  const luck = clamp(.022 + gauss(S) * .13 * Math.min(1.5, S.mod.fxVol), -.45, .5); S.fundLast = luck; S.fund *= 1 + luck;
+  if (S.fund > 1e5 && Math.abs(luck) > .15) say(`Your startup investments ${luck > 0 ? 'rose' : 'fell'} ${Math.round(Math.abs(luck) * 100)}%.`, luck > 0 ? 'good' : 'bad');
+  S.purse += PAY[S.pay]; if (S.mode === 'free') S.unpaid = S.pay ? 0 : S.unpaid + 1;
+  if (S.unpaid === 9) say('You have not paid yourself for nine months, and it is starting to show. Sales slow a little.', 'bad');
+  if (S.project && --S.project.left <= 0) {
+    const l = LANDMARKS[S.project.k]; S.built.push(S.project.k); S.trust = clamp(S.trust + l.trust); S.project = null;
+    say(`${l.name} is finished. ${l.does}`, 'good');
+  }
+  if (S.built.includes('clinic')) S.trust = Math.max(60, S.trust);
+  if (S.cash < 0 && reserves(S) > 0) { // savings are used before anyone panics
+    const a = Math.min(S.bills, -S.cash); S.bills -= a; S.cash += a;
+    if (S.cash < 0) sellUsd(S, -S.cash);
+    if (S.cash < 0) sellFund(S, -S.cash);
+    say('Your savings covered this month\u2019s bills.', 'bad');
+    if (S.cash > -1) S.cash = Math.max(0, S.cash);
+  }
+  if (S.cash < 0) {
+    if (S.noRescue || S.flags.rescued) S.over = { won: false, why: 'cash' };
+    else { S.flags.rescued = 1; S.queue.unshift('rescue'); }
+  }
+  const report = { m: S.month, rev, cost: c, net: rev - c.total, cash: S.cash, news };
+  S.month++;
+  if (!S.over) { refreshBoard(S); refreshPool(S); drawEvent(S); }
+  S.report = report; return report;
+}
