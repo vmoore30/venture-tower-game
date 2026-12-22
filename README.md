@@ -25,6 +25,13 @@ A business decision game set in Lagos. Story mode has eight chapters. Empire mod
 - The headquarters gives its city's gift in full. A branch gives half and three desks. New ideas are bigger in bigger cities.
 - The empire applies to free play and the daily challenge. The story does not use it. Free games saved in earlier versions open at the first rank.
 
+## Companies and deals (4.0.0)
+- `src/deals.js`: four competitors and twelve companies in other sectors, as data. The rules are in the deals part of `src/engine.js`. Cup finals and buyout haggles are in `src/play.js`.
+- Prices follow what people say about a company. The books show how it is really doing. Shares can lose everything.
+- More than half gives control: invest, steady or squeeze. Controlled companies in profit count as businesses for ranks.
+- Competitors: work together, license, hire away an agent, buy up to 49%, or haggle for all of it. Products can be sold, honestly or not.
+- Empire mode and the daily challenge only. Saves from 3.0.0 still open.
+
 ## Tests
 `npm test` checks the rules. `npm run balance` plays thousands of games with four kinds of simulated player and prints who wins.
 

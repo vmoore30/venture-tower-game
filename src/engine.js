@@ -2,6 +2,7 @@
 // Every figure in the game is invented. Money is in naira.
 import { IDEAS, EVENTS, NAMES } from './content.js';
 import { CITIES, RANKS, ROOM, RICH, STAGE_RANK } from './empire.js';
+import { COMPANIES } from './deals.js';
 import { CARDS, HAND, MISSIONS, SAYINGS, targets, playable } from './extras.js';
 
 export const BASE_FX = 1500;
@@ -117,6 +118,7 @@ export function upgrade(S) {
   S.hand ||= []; S.draft ||= null; S.pending ||= []; S.deal ||= null; S.missions ||= []; S.stat ||= {}; S.often ||= []; S.slide ||= 0;
   S.hq ||= 'yaba'; S.offices ||= []; S.rank ||= 0; S.up ||= 0;
   S.rex ||= { rev: S.rival * 5e4, took: [] }; S.mod = { ...MOD, ...S.mod };
+  S.cos ||= {}; if (empire(S)) for (const k in COMPANIES) S.cos[k] ||= newCompany(S);
   return S;
 }
 const tally = (S, k, n = 1) => { S.stat[k] = (S.stat[k] || 0) + n; };
@@ -235,10 +237,10 @@ export function costs(S) {
   return { agents: agents * s, rent: rent * s, fuel: fuel * s, products: products * s, offices: offices * s, interest, pay: PAY[S.pay], total: (agents + rent + fuel + products + offices) * s + interest + PAY[S.pay] };
 }
 export const rateOf = S => .035 * S.mod.interest * (has(S, 'finance') ? .67 : 1);
-export const net = S => monthlyRevenue(S) - costs(S).total;
+export const net = S => monthlyRevenue(S) + income(S) - costs(S).total;
 export const runway = S => { const n = net(S); return n >= 0 ? Infinity : Math.max(0, (S.cash + reserves(S)) / -n); };
 export const creditLimit = S => Math.max(0, round(Math.max(2e6, 3 * monthlyRevenue(S)) - S.debt, 1e5));
-export const value = S => (S.cash + reserves(S) + property(S) - S.debt + Math.max(0, live(S).reduce((n, v) => n + ventureRevenue(S, v) - ventureCost(S, v), 0)) * 18) * S.own;
+export const value = S => (S.cash + reserves(S) + property(S) + holdings(S) - S.debt + Math.max(0, live(S).reduce((n, v) => n + ventureRevenue(S, v) - ventureCost(S, v), 0)) * 18) * S.own;
 export const unit = S => round(Math.max(200e3, .22 * monthlyRevenue(S) + .02 * Math.max(0, S.cash)), 5e4);
 export const top = S => live(S).sort((a, b) => ventureRevenue(S, b) - ventureRevenue(S, a))[0];
 
@@ -421,7 +423,7 @@ function drawEvent(S) {
   const sc = S.scripted[S.month];
   if (sc) for (const id of [].concat(sc)) S.queue.push(id);
   if (!S.queue.length && rnd(S) < .5 * S.mod.rate && S.month > 2) {
-    const c = Object.entries(EVENTS).filter(([id, e]) => e.w && (e.tier || 1) <= S.tier && (!S.seen[id] || S.month - S.seen[id] > (S.often.includes(id) ? 4 : e.gap || 11)) && (!e.when || e.when(S)));
+    const c = Object.entries(EVENTS).filter(([id, e]) => e.w && (e.tier || 1) <= S.tier && !(e.who === 'rex' && owns(S, 'apex')) && (!S.seen[id] || S.month - S.seen[id] > (S.often.includes(id) ? 4 : e.gap || 11)) && (!e.when || e.when(S)));
     const w = ([id, e]) => e.w * (S.often.includes(id) ? 4 : 1) * (S.seen[id] ? .4 : 1); // what you have already seen comes up less
     let t = rnd(S) * c.reduce((n, x) => n + w(x), 0);
     for (const x of c) if ((t -= w(x)) < 0) { S.queue.push(x[0]); break; }
@@ -499,7 +501,7 @@ export function endMonth(S) {
 
   // Money
   const rev = monthlyRevenue(S), c = costs(S);
-  S.cash += rev - c.total; S.lastNet = rev - c.total;
+  const inc = income(S); S.cash += rev + inc - c.total; S.lastNet = rev + inc - c.total;
   const months = runway(S);
   judge(S, 'cash', months >= 5 ? 1 : months >= 3 ? .6 : months >= 1.5 ? .25 : 0, months < 3 ? `You ended the month with ${months.toFixed(1)} months of cash left.` : '');
 
@@ -510,8 +512,8 @@ export function endMonth(S) {
   S.trust = clamp(S.trust + (55 - S.trust) * .02 + (has(S, 'garden') ? 1.5 : 0) + gift(S, 'trust') + S.agents.filter(a => a.trait === 'charming').length * .3
     + live(S).reduce((n, v) => n + (v.q - 50) / 90, 0));
   S.rival = clamp(S.rival + .9 * S.mod.rival, 0, 100);
-  rexMonth(S, say);
-  S.hist.push({ m: S.month, cash: S.cash, rev, cost: c.total, value: value(S) });
+  rexMonth(S, say); companyMonth(S, say);
+  S.hist.push({ m: S.month, cash: S.cash, rev: rev + inc, cost: c.total, value: value(S) });
 
   S.bills *= 1 + BILL_RATE;
   const luck = clamp(.022 + gauss(S) * .13 * Math.min(1.5, S.mod.fxVol), -.45, .5); S.fundLast = luck; S.fund *= 1 + luck;
@@ -534,7 +536,7 @@ export function endMonth(S) {
     if (S.noRescue || S.flags.rescued) S.over = { won: false, why: 'cash' };
     else { S.flags.rescued = 1; S.queue.unshift('rescue'); }
   }
-  const report = { m: S.month, rev, cost: c, net: rev - c.total, cash: S.cash, news };
+  const report = { m: S.month, rev: rev + inc, cost: c, net: rev + inc - c.total, cash: S.cash, news };
   S.month++;
   if (!S.over) { refreshBoard(S); refreshPool(S); checkMissions(S, say); climb(S, say); drawEvent(S); }
   S.report = report; return report;
@@ -543,7 +545,9 @@ export function endMonth(S) {
 // ---------- the empire (free play only) ----------
 export const empire = S => S.mode === 'free';
 // What your cities give you. The headquarters counts in full, a branch counts half.
-export function gift(S, k) { if (!empire(S)) return 0; let n = CITIES[S.hq].gift[k] || 0; for (const o of S.offices) n += (CITIES[o].gift[k] || 0) / 2; return Math.min(.6, n); }
+export function gift(S, k) { if (!empire(S)) return 0; let n = CITIES[S.hq].gift[k] || 0; for (const o of S.offices) n += (CITIES[o].gift[k] || 0) / 2;
+  for (const c in S.cos) { const o = S.cos[c], C = COMPANIES[c]; if (C.rival ? o.stake > .999 : o.stake > .5) n += C.gift[k] || 0; if (k === 'growth' && o.team > S.month) n += .1; }
+  return Math.min(.6, n); }
 const citySize = S => empire(S) ? CITIES[S.hq].size : 1;
 const roomFor = S => empire(S) ? ROOM[S.rank] : 3;
 const RESALE = .6;
@@ -573,7 +577,8 @@ export function sellOffice(S, k) {
   if (!S.offices.includes(k)) return 'You have no branch there'; if (S.agents.length > desks(S) - BRANCH_DESKS) return 'Your agents need those desks';
   S.offices = S.offices.filter(o => o !== k); S.cash += officeSale(k); return null;
 }
-export const paying = S => live(S).filter(v => ventureNet(S, v) > 0).length;
+// Products and controlled companies both count as businesses.
+export const paying = S => live(S).filter(v => ventureNet(S, v) > 0).length + controlled(S).filter(k => companyProfit(S, k) > 0).length;
 export function rankNeeds(S) {
   const r = RANKS[S.rank + 1]; if (!r) return []; const o = [{ t: 'Net worth', have: Math.max(0, value(S)), want: r.worth, money: 1 }, { t: r.biz > 1 ? `${r.biz} businesses making money` : 'A business making money', have: Math.min(paying(S), r.biz), want: r.biz }];
   if (r.cities > 1) o.push({ t: `Offices in ${r.cities} cities`, have: Math.min(1 + S.offices.length, r.cities), want: r.cities });
@@ -581,7 +586,7 @@ export function rankNeeds(S) {
   return o;
 }
 export function richList(S) {
-  const o = RICH.map(([name, trade, w]) => ({ name, trade, worth: w * Math.pow(1.004, S.month) })); o.push({ name: 'Rex Cole', trade: 'Apex', worth: Math.max(1e7, S.rex.rev * 20) }, { you: true, name: 'You', trade: RANKS[S.rank].name, worth: Math.max(0, value(S)) });
+  const o = RICH.map(([name, trade, w]) => ({ name, trade, worth: w * Math.pow(1.004, S.month) })); if (!owns(S, 'apex')) o.push({ name: 'Rex Cole', trade: 'Apex', worth: companyPrice(S, 'apex') * (1 - S.cos.apex.stake) }); o.push({ you: true, name: 'You', trade: RANKS[S.rank].name, worth: Math.max(0, value(S)) });
   return o.sort((a, b) => b.worth - a.worth);
 }
 function climb(S, say) {
@@ -591,9 +596,104 @@ function climb(S, say) {
   if (at < was) say(`You passed ${l[at + 1].name} on the rich list. You are number ${at + 1}.`, 'good');
 }
 
+// ---------- deals: competitors and other sectors (empire only) ----------
+// form is how a company is truly doing, 0 to 100. seen is what everyone believes, and prices follow that.
+const newCompany = S => { const form = clamp(48 + gauss(S) * 15, 12, 88); return { form, seen: clamp(form + gauss(S) * 13, 8, 92), stake: 0, rel: 0, g: 1, mood: 0, run: 'steady', books: -9, team: 0, lic: 0, poach: -9, cup: 0, low: 0 }; };
+export const owns = (S, k) => S.cos?.[k]?.stake > .999;
+export const controlled = S => Object.keys(S.cos || {}).filter(k => S.cos[k].stake > .5);
+export const companyLocked = (S, k) => S.rank < COMPANIES[k].rank ? `Opens when you are ${RANKS[COMPANIES[k].rank].name}` : null;
+export const companySize = (S, k) => (k === 'apex' ? Math.max(COMPANIES.apex.worth, S.rex.rev * 20) : COMPANIES[k].worth * S.cos[k].g) * (COMPANIES[k].dollar ? S.fx / BASE_FX : 1);
+const priceAt = form => .25 + 1.5 * form / 100;
+export const companyPrice = (S, k) => companySize(S, k) * priceAt(S.cos[k].seen); // the whole of it
+export function companyProfit(S, k) { // a month, for the whole of it
+  const c = S.cos[k], z = companySize(S, k), p = z * (.0005 * c.form - .01); if (c.stake <= .5) return p;
+  return c.run === 'milk' ? p + Math.abs(p) * .7 : c.run === 'invest' ? p - z * .012 : p;
+}
+const SELL = .95;
+export const holdings = S => Object.keys(S.cos || {}).reduce((n, k) => n + (S.cos[k].stake ? S.cos[k].stake * companyPrice(S, k) * SELL : 0), 0);
+export const licenceFee = (S, k) => Math.min(monthlyRevenue(S) * .05, companySize(S, k) * .012); // no company pays more than it could afford
+// Small owners share profits but not losses. Whoever is in control pays for both.
+export const companyIncome = (S, k) => { const c = S.cos[k], p = companyProfit(S, k); return (c.stake > .5 ? c.stake * p : c.stake * Math.max(0, p) * .8) + (c.lic > S.month ? licenceFee(S, k) : 0); };
+export const income = S => Object.keys(S.cos || {}).reduce((n, k) => n + (S.cos[k].stake || S.cos[k].lic > S.month ? companyIncome(S, k) : 0), 0);
+export const booksOpen = (S, k) => S.cos[k].stake > .5 || S.month - S.cos[k].books < 3;
+export const booksCost = (S, k) => round(Math.max(3e5, companyPrice(S, k) * .01), 5e4);
+export function checkBooks(S, k) { const no = companyLocked(S, k), c = booksCost(S, k); if (no) return no; if (booksOpen(S, k)) return 'You can already see the books'; if (S.cash < c) return short; spend(S, c); S.cos[k].books = S.month; tally(S, 'books'); return null; }
+export const shareLeft = (S, k) => COMPANIES[k].rival ? Math.max(0, .49 - S.cos[k].stake) : 1 - S.cos[k].stake;
+// Shares that take you past half cost more, because control is worth more.
+export const sharePrice = (S, k, share) => companyPrice(S, k) * share * (S.cos[k].stake <= .5 && S.cos[k].stake + share > .5 ? 1.2 : 1.03);
+export function buyShare(S, k, share) {
+  const no = companyLocked(S, k), c = S.cos[k]; if (no) return no; share = Math.min(share, shareLeft(S, k)); if (share < .001) return COMPANIES[k].rival ? 'They will not sell more piece by piece. Offer for all of it.' : 'You own all of it';
+  const p = sharePrice(S, k, share); if (S.cash < p) return short; const had = c.stake > .5, knew = booksOpen(S, k); spend(S, p); c.stake = Math.min(1, c.stake + share); if (c.stake > .995) c.stake = 1;
+  if (share >= .2) judge(S, 'evidence', knew ? 1 : .2, knew ? `You read the books before buying into ${COMPANIES[k].name}.` : `You bought into ${COMPANIES[k].name} on its reputation alone.`);
+  if (runway(S) < 3) judge(S, 'cash', .1, `You bought into ${COMPANIES[k].name} with under three months of cash left.`);
+  if (!had && c.stake > .5) { tally(S, 'control'); if (COMPANIES[k].sport) c.cup = S.month + 4; } tally(S, 'shares'); return null;
+}
+export function sellShare(S, k, share) { const c = S.cos[k]; share = Math.min(share, c.stake); if (share <= 0) return 'You own none of it'; const n = share * companyPrice(S, k) * SELL; S.cash += n; c.stake = c.stake - share < .005 ? 0 : c.stake - share; if (c.stake <= .5) c.run = 'steady'; return null; }
+export function setRun(S, k, r) { if (S.cos[k].stake > .5) S.cos[k].run = r; return null; }
+// Deals with competitors
+const rivalNo = (S, k) => companyLocked(S, k) || (!COMPANIES[k].rival ? 'Only competitors do that' : owns(S, k) ? 'You own them' : null);
+export const teamCost = (S, k) => round(Math.max(4e5, Math.min(unit(S) * .6, companySize(S, k) * .06)), 5e4), poachCost = (S, k) => round(Math.max(6e5, Math.min(unit(S) * .9, companySize(S, k) * .08)), 5e4);
+export function teamUp(S, k) { const c = S.cos[k], no = rivalNo(S, k); if (no) return no; if (c.team > S.month) return 'You are already working together'; if (c.rel < -20) return 'They do not trust you enough'; if (S.cash < teamCost(S, k)) return short; spend(S, teamCost(S, k)); c.team = S.month + 6; c.rel += 15; tally(S, 'team'); return null; }
+export function license(S, k) { const c = S.cos[k], no = rivalNo(S, k); if (no) return no; if (c.lic > S.month) return 'They already pay you'; if (!live(S).length) return 'You need a live product'; if (c.rel < -20) return 'They do not trust you enough'; c.lic = S.month + 8; c.rel += 5; tally(S, 'team'); return null; }
+export function poach(S, k) {
+  const c = S.cos[k], no = rivalNo(S, k); if (no) return no; if (S.month - c.poach < 6) return 'They are watching their people closely'; if (S.agents.length >= desks(S)) return 'No free desk'; if (S.cash < poachCost(S, k)) return short;
+  spend(S, poachCost(S, k)); c.poach = S.month; c.rel -= 30; c.form = clamp(c.form - 5); c.team = 0; const a = makeAgent(S, pick(S, ['build', 'sell', 'research']), rnd(S) < .5 ? 5 : 4, pick(S, ['quick', 'careful', 'charming'])); S.agents.push(a); autoAssign(S); S.flags.poached = a.id; return null;
+}
+export const askPrice = (S, k) => { const c = S.cos[k]; return companyPrice(S, k) * (1 - c.stake) * clamp(1.45 - c.rel * .004, 1.15, 1.7) * (c.seen < 32 ? .75 : 1); };
+export function offerBlock(S, k) { const c = S.cos[k], no = rivalNo(S, k); if (no) return no; if (S.flags.offered === S.month) return 'One offer a month'; if (c.rel < -40) return 'They will not take your call. Mend things first.'; if (c.seen > 78 && c.stake < .3) return 'They are doing too well to sell. Buy a stake, or wait for a bad year.'; return S.cash < askPrice(S, k) * .7 ? short : null; }
+export function makeOffer(S, k) { const no = offerBlock(S, k); if (no) return no; S.flags.offered = S.month; openDeal(S, 'buyout', askPrice(S, k)); S.deal.co = k; S.deal.knew = booksOpen(S, k); return null; }
+// What is on the table now. When you are buying, pushing brings the price down.
+export const dealNow = d => d.offer * (d.kind === 'buyout' ? 1 - d.up * .5 : 1 + d.up);
+function takeOver(S, k) {
+  const c = S.cos[k], knew = S.month - c.books < 3; c.stake = 1; c.team = c.lic = 0; c.run = 'steady'; tally(S, 'buyout');
+  judge(S, 'evidence', knew ? 1 : .2, knew ? `You read the books before buying ${COMPANIES[k].name}.` : `You bought ${COMPANIES[k].name} without reading its books.`);
+  if (k === 'apex') { S.trust = clamp(S.trust + 5); for (const v of S.ventures) v.pressure = 0; for (const i of S.ideas) i.eyed = 0; }
+}
+// Selling a product to someone else
+export function buyers(S, id) {
+  const v = byId(S, id); if (!v || v.stage !== 'live') return []; const n = ventureNet(S, v);
+  const worth = n > 0 ? n * 6 * Math.min(1, v.age / 6) : Math.max(ventureRevenue(S, v) * 2.5, v.spent * .2, 1e5);
+  const o = Object.keys(S.cos).filter(k => COMPANIES[k].rival && !owns(S, k) && !companyLocked(S, k) && S.cos[k].rel > -40).map(k => ({ k, name: COMPANIES[k].name, offer: Math.min(companySize(S, k) * .5, worth * (.75 + ((v.id * 37 + S.month * 11 + k.charCodeAt(0) * 17) % 50) / 100) * (1 + S.cos[k].rel * .003)) }));
+  o.push({ k: '', name: 'A quiet buyer from Onitsha', offer: worth * .7 }); return o.map(x => ({ ...x, offer: round(x.offer, 1e4) })).sort((a, b) => b.offer - a.offer);
+}
+export function openSale(S, id, k, lie) {
+  if (!empire(S)) return 'Not in the story'; const b = buyers(S, id).find(b => b.k === k); if (!b) return 'They are not interested'; if (S.flags.sold === S.month) return 'One sale a month';
+  S.flags.sold = S.month; openDeal(S, 'sell', b.offer * (lie ? 1.5 : 1), id); S.deal.co = k; S.deal.lie = !!lie; S.deal.name = b.name; return null;
+}
+function handOver(S, d) {
+  const v = byId(S, d.v), n = ventureNet(S, v), c = S.cos[d.co]; tally(S, 'sold');
+  judge(S, 'letgo', n < 0 ? 1 : .5, n < 0 ? `You sold ${base(v).name} while somebody still wanted it.` : `You sold ${base(v).name} while it was still earning.`);
+  if (d.lie) { judge(S, 'ready', 0, `You hid the problems with ${base(v).name} from its buyer.`); if (rnd(S) < .65) { S.flags.lemon = S.month + 2; S.flags.lemonco = d.co; S.flags.lemonp = dealNow(d); } } else { S.trust = clamp(S.trust + 1); if (c) c.rel += 10; }
+  if (c) c.form = clamp(c.form + (v.mu >= 55 ? 6 : -4));
+  v.stage = 'dropped'; v.study = null; for (const a of S.agents) if (a.on === v.id) a.on = null; S.flags['x' + v.key] = S.month; autoAssign(S);
+}
+function companyMonth(S, say) {
+  if (!empire(S)) return;
+  for (const k in S.cos) {
+    const c = S.cos[k], C = COMPANIES[k], mine = c.stake > .5, open = !companyLocked(S, k);
+    if (rnd(S) < .05) { const was = c.mood; c.mood = c.mood ? 0 : rnd(S) < .5 ? 1 : -1; if (open && c.mood !== was && c.stake) say(c.mood > 0 ? `Good times for ${C.sector.toLowerCase()}. ${C.name} is climbing.` : c.mood < 0 ? `Hard times for ${C.sector.toLowerCase()}. ${C.name} is slipping.` : `Things have settled for ${C.name}.`, c.mood > 0 ? 'good' : c.mood < 0 ? 'bad' : ''); }
+    c.form = clamp(c.form + (48 - c.form) * .04 + gauss(S) * C.vol * .6 + c.mood * 1.8 + (mine ? { invest: 3.5, steady: 0, milk: -4 }[c.run] : 0) + (c.team > S.month ? .8 : 0) + (c.lic > S.month ? 1.2 : 0), 3, 97);
+    c.g *= 1.005; c.seen = clamp(c.seen + (c.form - c.seen) * .14 + gauss(S) * 2.5, 5, 95); c.rel += (0 - c.rel) * .03;
+    if (rnd(S) < .025) { const up = rnd(S) < .5; c.seen = clamp(c.seen + (up ? 18 : -18), 5, 95); if (open) say(up ? `Everybody is talking about ${C.name}. The price has jumped.` : `Bad rumours about ${C.name}. The price has dropped.`, c.stake ? (up ? 'good' : 'bad') : ''); }
+    if (c.lic > S.month) { const v = top(S); if (v) v.pressure = Math.min(.5, v.pressure + .045); }
+    if (c.team === S.month) say(`Your work with ${C.name} has come to an end.`); if (c.lic === S.month) say(`${C.name} has stopped paying for your product.`);
+    c.low = c.form < 12 ? c.low + 1 : 0;
+    if (c.stake && c.low === 1) say(`${C.name} is close to collapse. ${mine ? 'Invest in it or sell it.' : 'Sell, or hope.'}`, 'bad');
+    if (c.low > 2 && rnd(S) < .25) { if (c.stake) say(`${C.name} has collapsed. Your ${Math.round(c.stake * 100)}% is worth nothing.`, 'bad'); if (c.stake) tally(S, 'bust'); Object.assign(c, { stake: 0, form: 42, seen: 36, g: c.g * .85, low: 0, run: 'steady', team: 0, lic: 0, mood: 0 }); }
+    if (C.sport && mine && c.cup <= S.month && !S.pending.some(p => p.t === 'match')) { S.pending.push({ t: 'match', co: k }); c.cup = S.month + 10; }
+  }
+}
+// A cup final: three moments. Attack beats sitting back, the break beats attack, sitting back beats the break.
+export const PLAYS = [['Attack', 'Beats a team that sits back'], ['Hit on the break', 'Beats a team that attacks'], ['Sit back', 'Beats a team that waits for the break']];
+export const beats = (a, b) => (a === 0 && b === 2) || (a === 1 && b === 0) || (a === 2 && b === 1);
+export const matchPlan = S => [0, 1, 2].map(() => { const plan = Math.floor(rnd(S) * 3); return { plan, hint: rnd(S) < .7 ? plan : (plan + 1 + Math.floor(rnd(S) * 2)) % 3 }; });
+export function playMoment(S, k, r, mine) { const f = S.cos[k].form / 100, l = rnd(S), us = beats(mine, r.plan) ? .55 + .35 * f : beats(r.plan, mine) ? .05 : .2, them = beats(r.plan, mine) ? .75 - .3 * f : beats(mine, r.plan) ? .04 : .2; return l < us ? 1 : l > 1 - them ? -1 : 0; }
+export const cupPrize = (S, k) => companySize(S, k) * .1;
+export function finishMatch(S, won) { const p = S.pending.shift(), c = S.cos[p.co]; tally(S, 'match'); if (won) { tally(S, 'cup'); S.cash += cupPrize(S, p.co); S.trust = clamp(S.trust + 6); } c.form = clamp(c.form + (won ? 12 : -3)); c.seen = clamp(c.seen + (won ? 15 : -4)); }
+
 // ---------- Apex ----------
 function rexMonth(S, say) {
-  const quiet = S.tier < 3 || S.flags.truce > S.month;
+  const quiet = S.tier < 3 || S.flags.truce > S.month || owns(S, 'apex') || S.cos.apex?.team > S.month;
   for (const i of S.ideas.filter(i => i.eyed)) {
     if (quiet || i.held) { i.eyed = 0; continue; }
     if (i.fresh === S.month) continue; // you were testing it, so you get one more month
@@ -659,16 +759,20 @@ export function openDeal(S, kind, offer, vid) { S.deal = { kind, offer, v: vid, 
 export function pushDeal(S, hard) {
   const d = S.deal; d.n++; d.up += hard ? .2 : .09;
   if (d.up > d.limit && rnd(S) < (hard ? .85 : .55)) { d.gone = true; return 'gone'; }
-  const gap = d.limit - d.up; d.said = gap > .3 ? 0 : gap > .14 ? 1 : gap > 0 ? 2 : 3; return d.said;
+  const gap = d.limit - d.up; // how close they are to leaving
+  d.said = gap > .3 ? 0 : gap > .14 ? 1 : gap > 0 ? 2 : 3; return d.said;
 }
 export function closeDeal(S, take) {
-  const d = S.deal; S.deal = null; if (!take || d.gone) return 0; const n = d.offer * (1 + d.up); S.cash += n;
+  const d = S.deal; if (take && !d.gone && d.kind === 'buyout' && S.cash < dealNow(d)) return 0;
+  S.deal = null; if (!take || d.gone) { if (d.co && S.cos[d.co]) S.cos[d.co].rel -= 8; return 0; }
+  const n = dealNow(d); S.cash += d.kind === 'buyout' ? -n : n;
+  if (d.kind === 'buyout') takeOver(S, d.co); if (d.kind === 'sell') handOver(S, d);
   if (d.up > 0) tally(S, 'deal'); if (d.up >= .4) tally(S, 'hard');
   if (d.kind === 'invest') S.own *= .85; if (d.kind === 'client') { const v = byId(S, d.v); if (v) v.q = clamp(v.q - 12); }
   return n;
 }
 // For simulated players and for anyone who would rather not play these parts.
 export function settleQuietly(S) {
-  while (S.pending.length) S.pending[0].t === 'launch' ? finishLaunch(S, LAUNCH.quiet) : finishLights(S, .5);
-  S.up = 0; if (S.deal) closeDeal(S, true); if (S.draft) takeCard(S, S.hand.length < HAND ? S.draft.o[0] : null);
+  while (S.pending.length) S.pending[0].t === 'launch' ? finishLaunch(S, LAUNCH.quiet) : S.pending[0].t === 'match' ? finishMatch(S, rnd(S) < .45) : finishLights(S, .5);
+  S.up = 0; if (S.deal && !closeDeal(S, true) && S.deal) closeDeal(S, false); if (S.draft) takeCard(S, S.hand.length < HAND ? S.draft.o[0] : null);
 }

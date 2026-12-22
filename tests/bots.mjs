@@ -37,7 +37,12 @@ export function careful(S) {
   if (S.mode === 'free' && (S.floors.length > 1 || S.cash > 1e7)) { // grow the empire with money that is not needed soon
     const spare = S.cash - Math.max(4e6, E.costs(S).total * 3), can = Object.keys(CITIES).filter(k => k !== S.hq && !E.cityLocked(S, k));
     const up = can.filter(k => CITIES[k].stage > CITIES[S.hq].stage && E.movePrice(S, k) < spare).sort((a, b) => CITIES[b].size - CITIES[a].size)[0];
-    if (up) E.moveTo(S, up, true); else { const o = can.filter(k => !S.offices.includes(k)).sort((a, b) => CITIES[a].cost - CITIES[b].cost)[0]; if (o && S.rank && E.officePrice(o) < spare) E.openOffice(S, o); }
+    if (up) E.moveTo(S, up, true); else {
+      for (const k in S.cos) { // buy what is better than people think, once the books have been read
+        const c = S.cos[k]; if (E.companyLocked(S, k)) continue; if (c.stake && E.booksOpen(S, k) && c.seen > c.form + 14) { E.sellShare(S, k, 1); continue; }
+        const free = S.cash - Math.max(6e6, E.costs(S).total * 4); if (c.stake > .5 || E.companyPrice(S, k) * .65 > free) continue;
+        if (!E.booksOpen(S, k)) { E.checkBooks(S, k); continue; } if (c.form > c.seen + 4 && c.form > 38) E.buyShare(S, k, .51);
+      } const o = can.filter(k => !S.offices.includes(k)).sort((a, b) => CITIES[a].cost - CITIES[b].cost)[0]; if (o && S.rank && E.officePrice(o) < spare) E.openOffice(S, o); }
   }
   E.autoAssign(S);
 }

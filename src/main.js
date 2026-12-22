@@ -1,6 +1,7 @@
 import * as E from './engine.js';
 import * as St from './story.js';
 import { CITIES, STAGES, STAGE_RANK, RANKS } from './empire.js';
+import { COMPANIES, RUN } from './deals.js';
 import { icon, face, map, cityArt } from './art.js';
 import * as store from './store.js';
 import { play, setSound } from './sound.js';
@@ -9,7 +10,7 @@ import * as P from './play.js';
 
 const $ = s => document.querySelector(s), app = $('#app'), hud = $('#hud'), panel = $('#panel'), dock = $('#dock'), screen_ = $('#screen'), goal = $('#goal');
 const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
-let prof = store.profile(), S = null, tab = 'today', shut = false, world = null, sure = null, news = true, toastT = 0, back = null, free = { level: 'fair', cash: 10e6, founder: 'hustler', year: null, years: [] }, using = null, going = null, skipping = false, allGoals = false;
+let prof = store.profile(), S = null, tab = 'today', shut = false, world = null, sure = null, news = true, toastT = 0, back = null, free = { level: 'fair', cash: 10e6, founder: 'hustler', year: null, years: [] }, using = null, going = null, firm = null, selling = null, buyer = '', skipping = false, allGoals = false;
 setSound(prof.sound);
 
 // ---------- words ----------
@@ -67,7 +68,7 @@ const meter = i => { const [lo, hi] = E.range(i), pos = E.WORTH; return `<div cl
 const does = c => typeof c.does === 'function' ? c.does(S) : c.does;
 const cardHtml = (k, act, note) => { const c = X.CARDS[k]; return `<button class="fav" data-do="${act}" ${note ? 'data-dim="1"' : ''}>${icon(c.icon)}<b>${c.name}</b><small>${does(c)}${note ? ` <em>${note}</em>` : ''}</small></button>`; };
 function race() {
-  const me = E.monthlyRevenue(S), rx = S.rex.rev, top = Math.max(me, rx, 1); if (S.tier < 3) return '';
+  const me = E.monthlyRevenue(S), rx = S.rex.rev, top = Math.max(me, rx, 1); if (S.tier < 3 || E.owns(S, 'apex')) return '';
   return `<div class="card"><b>${me > rx ? 'You are ahead of Apex' : 'Apex is ahead of you'}</b>${[['You', me, 'var(--teal)'], ['Apex', rx, 'var(--red)']].map(([t, v, c]) => `<div class="race"><span>${t}</span><div class="bar"><b style="width:${100 * v / top}%;background:${c}"></b></div><b class="num">${money(v)}</b></div>`).join('')}${S.flags.bet > S.month ? `<p class="small">Your bet with Rex is due in ${S.flags.bet - S.month} month${S.flags.bet - S.month > 1 ? 's' : ''}.</p>` : ''}</div>`;
 }
 const PAGES = {
@@ -79,6 +80,7 @@ const PAGES = {
     if (E.live(S).some(v => !E.ventureTeam(S, v).some(a => a.role === 'sell'))) jobs.push(['A product has no seller', 'It will barely grow', S.agents.length < E.desks(S) ? 'team' : 'products']);
     for (const v of E.live(S).filter(v => v.bad >= 3)) jobs.push([`${nm(v)} keeps losing money`, 'Fix it or close it', 'products']);
     if (E.live(S).some(v => !v.reg.af && !E.expandBlock(S, v, 'af'))) jobs.push(['A product is ready to travel', 'Look at the map', 'map']);
+    if (E.empire(S)) { const k = Object.keys(COMPANIES).find(k => !E.companyLocked(S, k) && !S.cos[k].stake && S.cos[k].seen < 28 && E.companyPrice(S, k) * .55 < S.cash); if (k) jobs.push([`${COMPANIES[k].name} is going cheap`, 'Read the books before you buy', 'deals']); const w = E.controlled(S).find(k => E.companyIncome(S, k) < 0); if (w) jobs.push([`${COMPANIES[w].name} is losing you money`, S.cos[w].run === 'invest' ? 'That is the price of investing in it' : 'Invest in it, or sell it', 'deals']); }
     if (S.mode === 'free') { const best = Math.max(...Object.keys(CITIES).filter(k => !E.cityLocked(S, k)).map(k => CITIES[k].stage)); if (best > CITIES[S.hq].stage && Object.keys(CITIES).some(k => CITIES[k].stage === best && S.cash > E.movePrice(S, k))) jobs.unshift(['You can move your headquarters', 'Bigger cities bring bigger ideas', 'empire']); }
     return `<header><h2>Today</h2><span class="soft small">Trust ${Math.round(S.trust)}, dollar ₦${Math.round(S.fx)}</span></header>${newsCard()}
     ${jobs.length ? `<div class="card">${jobs.slice(0, 4).map(([t, d, k]) => `<button class="job" data-do="tab:${k}"><span><b>${t}</b><small>${d}</small></span><span aria-hidden="true">›</span></button>`).join('')}</div>` : S.month > 1 ? '<div class="card"><p>Nothing is waiting for you. Skip ahead until something happens.</p></div>' : ''}
@@ -110,7 +112,7 @@ const PAGES = {
       <div class="facts"><div><b class="num">${money(rev)}</b>sales a month</div><div><b class="${v.q < 45 ? 'bad' : ''}">${Math.round(v.q)}</b>quality</div><div><b>${Math.round(100 * Math.min(1, rev / Math.max(1, potential)))}%</b>of its market won</div></div>
       <p class="small soft">${who}</p>${v.pressure > .05 ? `<p class="small bad">Rivals are holding back ${Math.round(v.pressure * 100)}% of its market.</p>` : ''}${fr < 1 ? '<p class="small bad">Tastes are moving on. Its market is shrinking.</p>' : ''}
       <div class="row"><div class="seg" style="flex:1" role="group" aria-label="Price">${Object.entries(E.PRICES).map(([k, p]) => `<button data-do="price:${v.id}:${k}" aria-pressed="${v.price === k}">${p.name}</button>`).join('')}</div></div><p class="small soft">${E.PRICES[v.price].name} price. ${E.PRICES[v.price].note}.</p>
-      <div class="row">${b('push:' + v.id, v.pushed ? 'Campaign running' : 'Sales campaign', { s: money(c), off: v.pushed || S.cash < c })}${S.tier > 3 || E.has(S, 'africa') ? b('tab:map', 'New markets') : ''}${close}</div></article>`;
+      <div class="row">${b('push:' + v.id, v.pushed ? 'Campaign running' : 'Sales campaign', { s: money(c), off: v.pushed || S.cash < c })}${S.tier > 3 || E.has(S, 'africa') ? b('tab:map', 'New markets') : ''}${E.empire(S) ? b('sell:' + v.id, 'Sell it', { off: S.flags.sold === S.month }) : ''}${close}</div></article>`;
     }).join('') + (E.spread(S) > 1 ? `<p class="small bad">Looking after more than three products makes each one ${Math.round((E.spread(S) - 1) * 100)}% dearer to run.</p>` : '');
   },
   team() {
@@ -121,11 +123,19 @@ const PAGES = {
         : `<div class="row">${b('hire:' + a.id, 'Hire', { c: 'main', s: 'First month up front', off: S.cash < c || S.agents.length >= d })}</div>`}</article>`; };
     return `<header><h2>Team</h2><span class="soft small">${S.agents.length} of ${d} desks used</span></header>${S.agents.map(a => row(a, 1)).join('')}<h3>For hire this month</h3>${S.agents.length >= d ? '<p class="small bad" style="margin-bottom:8px">Every desk is taken. Add a floor to hire more.</p>' : ''}${S.pool.map(a => row(a)).join('')}`;
   },
+  deals() {
+    const all = Object.keys(COMPANIES), own = all.filter(k => S.cos[k].stake), inc = E.income(S);
+    const card = k => { const C = COMPANIES[k], c = S.cos[k], no = E.companyLocked(S, k), tags = [c.stake ? `<span class="on">You own ${Math.round(c.stake * 100)}%</span>` : '', c.team > S.month ? '<span class="on">Working together</span>' : '', c.lic > S.month ? '<span class="on">Pays you</span>' : '', !no && c.seen < 30 ? '<span>Cheap</span>' : '', !no && c.seen > 75 ? '<span>Expensive</span>' : ''].join('');
+      return `<button class="firm" data-do="firm:${k}" ${no ? 'data-dim="1"' : ''}><span class="badge ${C.rival ? 'r' : ''}" ${C.colour && !C.rival ? `style="background:${C.colour};color:#12302e"` : ''}>${icon(no ? 'lock' : C.icon)}</span><span><b>${C.name}</b><small>${no ? no : C.sector}</small>${tags ? `<span class="tags">${tags}</span>` : ''}</span><b class="num">${money(E.companyPrice(S, k))}</b></button>`; };
+    const list = f => all.filter(f).sort((a, b) => COMPANIES[a].rank - COMPANIES[b].rank).map(card).join('');
+    return seg('deals') + `<header><h2>Companies</h2></header><div class="card facts" style="margin-top:0"><div><b>${money(E.holdings(S))}</b>your shares are worth</div><div><b class="${tone(inc)}">${plus(inc)}</b>a month from them</div><div><b>${E.controlled(S).length}</b>under your control</div></div>
+    ${own.length ? `<h3>Yours, all or in part</h3>${own.map(card).join('')}` : ''}<h3>Competitors</h3><p class="soft small" style="margin-bottom:8px">Work with them, sell to them, or buy them out.</p>${list(k => COMPANIES[k].rival && !S.cos[k].stake)}<h3>Other sectors</h3><p class="soft small" style="margin-bottom:8px">Own more than half to run a company yourself. It then counts as one of your businesses.</p>${list(k => !COMPANIES[k].rival && !S.cos[k].stake)}`;
+  },
   empire() {
     const r = S.rank, next = RANKS[r + 1], here = CITIES[S.hq], rich = E.richList(S), at = rich.findIndex(x => x.you), n = 1 + S.offices.length;
     const needs = E.rankNeeds(S).map(x => `<div class="need"><span>${icon(x.have >= x.want ? 'tick' : 'star', x.have >= x.want ? 'on' : '')}${x.t}</span><b class="num">${x.money ? `${money(x.have)} of ${money(x.want)}` : `${x.have} of ${x.want}`}</b><div class="bar"><b style="width:${100 * Math.min(1, x.have / x.want)}%"></b></div></div>`).join('');
     const card = k => { const c = CITIES[k], no = E.cityLocked(S, k), hq = S.hq === k, br = S.offices.includes(k); return `<button class="place ${hq ? 'hq' : br ? 'br' : ''}" data-do="city:${k}" ${no ? 'data-dim="1"' : ''}>${cityArt(k)}<span class="flag">${hq ? 'Headquarters' : br ? 'Branch' : no ? icon('lock') : money(c.cost)}</span><b>${c.short}</b><small>${c.does}</small></button>`; };
-    return seg('empire') + `<div class="rank"><div class="rk"><span>Rank ${r + 1} of ${RANKS.length}</span><h2>${RANKS[r].name}</h2></div><div class="steps" role="img" aria-label="Rank ${r + 1} of ${RANKS.length}">${RANKS.map((_, i) => `<i class="${i < r ? 'past' : i === r ? 'now' : ''}"></i>`).join('')}</div>${next ? `<p><b>To become ${next.name}</b></p>${needs}<p class="small opens">Opens: ${next.opens.join('. ')}.</p>` : '<p>You have reached the top. Everything is open.</p>'}</div>
+    return seg('empire') + `<div class="rank"><div class="rk"><span>Rank ${r + 1} of ${RANKS.length}</span><h2>${RANKS[r].name}</h2></div><div class="steps" role="img" aria-label="Rank ${r + 1} of ${RANKS.length}">${RANKS.map((_, i) => `<i class="${i < r ? 'past' : i === r ? 'now' : ''}"></i>`).join('')}</div>${next ? `<p><b>To become ${next.name}</b></p>${needs}<p class="small opens">Opens: ${next.opens.join('. ')}.${newFirms(r + 1) ? ` Buy into ${newFirms(r + 1)}.` : ''}</p>` : '<p>You have reached the top. Everything is open.</p>'}</div>
     <div class="card facts" style="margin-top:0"><div><b>${money(E.value(S))}</b>net worth</div><div><b>${E.paying(S)}</b>businesses in profit</div><div><b>${n}</b>${n > 1 ? 'cities' : 'city'}</div></div>
     <h3>Where you run it from</h3><p class="soft small" style="margin-bottom:8px">Your headquarters is in ${here.name}. Bigger cities bring bigger ideas and higher rents. A branch gives half of a city\u2019s gift and ${E.BRANCH_DESKS} desks.</p>
     ${STAGES.slice(1).map((t, i) => { const s = i + 1, lock = r < STAGE_RANK[s]; return `<h4 class="stage">${t}${lock ? `<span>${icon('lock')}Opens at ${RANKS[STAGE_RANK[s]].name}</span>` : ''}</h4><div class="places">${Object.keys(CITIES).filter(k => CITIES[k].stage === s || (s === 1 && k === 'yaba')).map(card).join('')}</div>`; }).join('')}
@@ -155,7 +165,7 @@ const PAGES = {
     const inv = (t, note, val, act) => `<div class="line"><b>${t}</b><b class="num">${money(val)}</b><span class="soft small">${note}</span><span></span></div><div class="row" style="margin:0 0 10px">${b(act + ':in:' + step, 'Put in ' + money(step), { off: S.cash < step })}${b(act + ':out:1e15', 'Take it all out', { off: val < 1 })}</div>`;
     return `<header><h2>Money</h2><span class="num ${tone(n)}"><b>${plus(n)}</b> a month</span></header>
     <div class="card"><b>Cash, month by month</b><svg class="chart" viewBox="0 0 400 120" preserveAspectRatio="none" role="img" aria-label="Cash over the last ${h.length} months, now ${money(S.cash)}"><path d="M0 ${Y(0)}H400" stroke="#8a9c98" vector-effect="non-scaling-stroke"/><path d="M${h.map((x, i) => `${X(i).toFixed(1)} ${Y(x.cash).toFixed(1)}`).join('L')}" fill="none" stroke="#1b6f68" stroke-width="4" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>
-    <div class="facts"><div><b>${money(E.monthlyRevenue(S))}</b>sales</div><div><b>${money(c.total)}</b>costs</div><div><b>${money(E.value(S))}</b>your share is worth</div></div></div>
+    <div class="facts"><div><b>${money(E.monthlyRevenue(S) + E.income(S))}</b>${E.empire(S) ? 'sales and shares' : 'sales'}</div><div><b>${money(c.total)}</b>costs</div><div><b>${money(E.value(S))}</b>your share is worth</div></div></div>
     <div class="card"><b>Where it goes each month</b>${parts.sort((x, y) => y[1] - x[1]).map(([t, v]) => `<div style="margin-top:10px;display:flex;justify-content:space-between"><span>${t}</span><b class="num">${money(v)}</b></div><div class="bar" style="margin-top:3px"><b style="width:${100 * v / c.total}%"></b></div>`).join('')}<p class="soft small">Agents are billed in dollars, at ₦${Math.round(S.fx)} today. Public trust is ${Math.round(S.trust)} of 100.</p></div>
     <div class="card"><b>Bank loan</b><p class="soft small">${S.debt ? `You owe ${money(S.debt)}, costing ${money(c.interest)} a month.` : `Costs ${(E.rateOf(S) * 100).toFixed(1)}% a month until you repay it.`} The bank will lend ${money(lim)} more.</p><div class="row">${b('borrow:1e6', 'Borrow ₦1m', { off: lim < 1e6 })}${lim >= 4e6 ? b('borrow:' + lim / 2, 'Borrow ' + money(lim / 2)) : ''}${b('repay:' + Math.min(S.debt, 1e6), 'Repay ' + money(Math.min(S.debt || 1e6, 1e6)), { off: !S.debt || S.cash < Math.min(S.debt, 1e6) })}${S.debt > 1e6 ? b('repay:1e15', 'Repay all you can', { off: S.cash <= 0 }) : ''}</div></div>
     ${S.mode === 'free' ? `<div class="card"><b>Spare cash</b>${inv('Savings bills', `Safe. Grows ${(E.BILL_RATE * 100).toFixed(1)}% a month.`, S.bills, 'bills')}${inv('Dollars', 'Rises when the naira falls. 3% to buy.', usd, 'usd')}${inv('Startup fund', `Rises more, falls more. ${S.fund ? `Last month ${S.fundLast >= 0 ? '+' : '\u2212'}${Math.abs(S.fundLast * 100).toFixed(0)}%.` : 'You can lose a lot of it.'}`, S.fund, 'fund')}</div>
@@ -165,20 +175,20 @@ const PAGES = {
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 
 const rentOf = f => E.FLOORS[f].rent * (E.empire(S) ? CITIES[S.hq].rent : 1);
-const seg = on => E.empire(S) ? `<div class="seg two" role="group" aria-label="Empire or tower"><button data-do="tab:empire" aria-pressed="${on === 'empire'}">Empire</button><button data-do="tab:tower" aria-pressed="${on === 'tower'}">Floors and landmarks</button></div>` : '';
+const seg = on => E.empire(S) ? `<div class="seg two" role="group" aria-label="Parts of your empire"><button data-do="tab:empire" aria-pressed="${on === 'empire'}">Cities</button><button data-do="tab:deals" aria-pressed="${on === 'deals'}">Companies</button><button data-do="tab:tower" aria-pressed="${on === 'tower'}">Floors</button></div>` : '';
 function draw(top) {
   if (!S) return; const y = panel.scrollTop, f = document.activeElement?.dataset?.do;
   drawHud(); drawGoal();
   panel.innerHTML = PAGES[tab](); panel.classList.toggle('shut', shut); panel.scrollTop = top ? 0 : y;
   const dot = { ideas: S.ideas.some(i => i.left <= 1 && i.mu > 50), team: E.live(S).length && !S.agents.some(a => a.role === 'sell') && S.agents.length < E.desks(S), products: E.live(S).some(v => v.bad >= 3), today: S.ideas.some(i => i.eyed) };
   if (S.ideas.some(i => i.eyed)) dot.ideas = true;
-  dock.innerHTML = `<div class="end"><button class="go" data-do="end">End month ${S.month}</button><button class="ff" data-do="ahead" aria-label="Skip ahead until something happens">Skip ahead</button></div>` + Object.entries(TABS).filter(([k]) => k !== (E.empire(S) ? 'tower' : 'empire')).map(([k, [t, i]]) => `<button data-do="tab:${k}" aria-current="${(tab === k || (tab === 'map' && k === 'products') || (tab === 'tower' && k === 'empire')) && !shut}">${icon(i)}${t}${dot[k] ? '<i aria-label="needs attention"></i>' : ''}</button>`).join('');
+  dock.innerHTML = `<div class="end"><button class="go" data-do="end">End month ${S.month}</button><button class="ff" data-do="ahead" aria-label="Skip ahead until something happens">Skip ahead</button></div>` + Object.entries(TABS).filter(([k]) => k !== (E.empire(S) ? 'tower' : 'empire')).map(([k, [t, i]]) => `<button data-do="tab:${k}" aria-current="${(tab === k || (tab === 'map' && k === 'products') || (['tower', 'deals'].includes(tab) && k === 'empire')) && !shut}">${icon(i)}${t}${dot[k] ? '<i aria-label="needs attention"></i>' : ''}</button>`).join('');
   if (f) document.querySelector(`[data-do="${CSS.escape(f)}"]`)?.focus({ preventScroll: true });
   showWorld();
 }
 function showWorld() {
   const s = S || demo; const [a, c] = SKY[(s.month - 1) % 4]; $('#stage').style.setProperty('--sky1', a); $('#stage').style.setProperty('--sky2', c);
-  if (world) world.update(s, f => E.FLOORS[f].desks, S && E.empire(s) ? CITIES[s.hq].short.toUpperCase() : '');
+  if (world) world.update(s, f => E.FLOORS[f].desks, S && E.empire(s) ? CITIES[s.hq].short.toUpperCase() : '', S ? E.controlled(s).filter(k => COMPANIES[k].colour).slice(0, 7).map(k => COMPANIES[k].colour) : []);
   else $('#plain').innerHTML = [...s.floors].reverse().map(f => `<i>${E.FLOORS[f].name}</i>`).join('');
 }
 const SKY = [['#5cc3c9', '#d8f1e4'], ['#2f93b5', '#bfe8ee'], ['#e8664f', '#ffd9a0'], ['#10363f', '#3b7b7d']];
@@ -270,16 +280,41 @@ const paint = (h, shade) => { show(h, shade); drawHud(); showWorld(); };
 // Anything waiting to be played or picked, in order. Returns false when nothing is.
 function waiting() {
   if (S.over) return false;
-  if (S.pending[0]) { (S.pending[0].t === 'launch' ? P.launch : P.lights)(S, paint, after); return true; }
+  if (S.pending[0]) { ({ launch: P.launch, match: P.match }[S.pending[0].t] || P.lights)(S, paint, after, money); return true; }
   if (S.deal) { P.deal(S, paint, after, money); return true; }
   if (S.up) { rankScreen(); return true; }
   if (S.draft) { draftScreen(); return true; }
   if (S.event) { eventScreen(); return true; }
   return false;
 }
+const newFirms = r => { const n = Object.values(COMPANIES).filter(c => c.rank === r).map(c => c.name); return n.length > 1 ? `${n.slice(0, -1).join(', ')} or ${n.at(-1)}` : n[0] || ''; };
+const gauge = (t, n, c) => `<div class="gauge"><span>${t}</span><div class="bar"><b style="width:${n}%;${c ? `background:${c}` : ''}"></b></div><b>${n < 20 ? 'Failing' : n < 38 ? 'Weak' : n < 60 ? 'Average' : n < 78 ? 'Strong' : 'Booming'}</b></div>`;
+function firmScreen(k) {
+  firm = k; const C = COMPANIES[k], c = S.cos[k], no = E.companyLocked(S, k), open = E.booksOpen(S, k), all = E.companyPrice(S, k), run = c.stake > .5, left = E.shareLeft(S, k), full = E.owns(S, k), opt = (act, t, d, price, off) => `<button class="opt" data-do="${act}" ${off ? 'disabled' : ''}><b><span>${t}</span>${price ? `<span class="num">${price}</span>` : ''}</b><small>${d}</small></button>`;
+  const buy = [.1, .25, .51].filter(x => x < left - .01 && !(x === .51 && run)).map(x => x === .51 ? Math.max(.01, .51 - c.stake) : x).filter((x, i, a) => a.indexOf(x) === i), shares = [...buy, left].filter(x => x > .004);
+  const pct = x => Math.round(x * 100) + '%', gap = c.form - c.seen;
+  show(`<div class="sheet"><div class="head"><div class="firmhd"><span class="badge ${C.rival ? 'r' : ''}" ${C.colour && !C.rival ? `style="background:${C.colour};color:#12302e"` : ''}>${icon(C.icon)}</span><div><h2>${C.name}</h2><p class="soft">${C.sector}${C.owner && !full ? `. Run by ${C.owner}` : ''}</p></div></div><button class="x" data-do="closeor" aria-label="Close">✕</button></div><p>${C.say}</p>
+  <div class="card">${gauge('What people say', c.seen)}${open ? gauge('What the books say', c.form, 'var(--sun)') + `<p class="small ${gap > 6 ? 'good' : gap < -6 ? 'bad' : 'soft'}">${gap > 6 ? 'Doing better than people think. The price should rise.' : gap < -6 ? 'Doing worse than people think. The price should fall.' : 'About what people think.'} It makes ${plus(E.companyProfit(S, k))} a month.</p>` : `<p class="small soft">The price follows what people say. Only the books show how it is really doing.</p>`}
+  <div class="facts"><div><b>${money(all)}</b>price for all of it</div><div><b>${pct(c.stake)}</b>is yours</div><div><b class="${c.stake ? tone(E.companyIncome(S, k)) : ''}">${c.stake || c.lic > S.month ? plus(E.companyIncome(S, k)) : '₦0'}</b>a month to you</div></div></div>
+  <p class="small"><b>${C.rival ? 'Own all of it' : 'Own more than half'}:</b> ${C.does}.</p>${no ? `<p style="margin-top:10px"><b>${no}.</b></p>` : `
+  ${run ? `<h3 style="margin-top:16px">How you run it</h3><div class="seg" role="group" aria-label="How you run it">${Object.entries(RUN).map(([r, x]) => `<button data-do="run:${r}" aria-pressed="${c.run === r}">${x.name}</button>`).join('')}</div><p class="small soft" style="margin-top:6px">${RUN[c.run].note}</p>` : ''}
+  ${open ? '' : opt('books', 'Read the books', 'See how it is really doing, for three months', money(E.booksCost(S, k)), S.cash < E.booksCost(S, k))}
+  ${C.rival && !full ? `<h3 style="margin-top:16px">Deals with ${C.owner}</h3><p class="small soft">${c.rel > 15 ? 'They like you.' : c.rel < -15 ? 'They are annoyed with you.' : 'They have no strong feelings about you.'}</p>
+  ${opt('team', 'Work together for six months', c.team > S.month ? `${c.team - S.month} months left` : c.rel < -20 ? 'They do not trust you enough' : `Your products grow 10% faster${k === 'apex' ? ', and Rex leaves your ideas alone' : ''}. They get a little stronger too.`, money(E.teamCost(S, k)), c.team > S.month || c.rel < -20 || S.cash < E.teamCost(S, k))}
+  ${opt('licence', 'Let them use your product', c.lic > S.month ? `${c.lic - S.month} months left` : c.rel < -20 ? 'They do not trust you enough' : !E.live(S).length ? 'You need a live product' : 'They pay every month for eight months, and learn to compete with your best one', '+' + money(E.licenceFee(S, k)) + ' a month', c.lic > S.month || c.rel < -20 || !E.live(S).length)}
+  ${opt('poach', 'Hire away their best agent', S.month - c.poach < 6 ? 'They are watching their people closely' : S.agents.length >= E.desks(S) ? 'You have no free desk' : 'Skill 4 or 5, and they will be furious', money(E.poachCost(S, k)), S.month - c.poach < 6 || S.agents.length >= E.desks(S) || S.cash < E.poachCost(S, k))}
+  ${opt('offer', 'Buy them out', E.offerBlock(S, k) || 'They name a price. You haggle.', 'about ' + money(E.askPrice(S, k)), !!E.offerBlock(S, k))}` : ''}
+  ${shares.length ? `<h3 style="margin-top:16px">Buy shares</h3>${C.rival ? '<p class="small soft">Up to 49%. After that they only sell the whole company.</p>' : ''}<div class="row">${shares.map(x => b('buyshare:' + x, x === left && !C.rival ? (c.stake ? 'All the rest' : 'All of it') : pct(x), { s: `${money(E.sharePrice(S, k, x))}${!run && c.stake + x > .5 ? ', control' : ''}`, off: S.cash < E.sharePrice(S, k, x) })).join('')}</div>` : ''}
+  ${c.stake ? `<h3 style="margin-top:16px">Sell shares</h3><div class="row">${c.stake > .2 ? b('sellshare:' + c.stake / 2, 'Half of yours', { s: money(all * c.stake / 2 * .95) }) : ''}${sure === 'sellall' ? b('sellshare:1', 'Yes, sell everything', { c: 'warn' }) : b('sellsure', 'All of yours', { s: money(all * c.stake * .95) })}</div>` : ''}`}<p class="small soft" style="margin-top:12px">You have ${money(S.cash)}.</p></div>`, 1);
+}
+function sellScreen(id, k) {
+  selling = id; const v = E.byId(S, id), list = E.buyers(S, id), n = E.ventureNet(S, v), x = k === undefined ? null : list.find(b => b.k === k);
+  show(`<div class="sheet"><div class="head"><h2>Sell ${nm(v)}</h2><button class="x" data-do="closeor" aria-label="Close">✕</button></div><p>It makes ${plus(n)} a month after costs, with quality ${Math.round(v.q)}. ${n < 0 ? 'It is losing money, so any price beats closing it.' : 'It pays its way. Keeping it is usually worth more, unless you need the cash or see trouble coming.'}</p>
+  ${x ? `<p class="big" style="margin-top:12px">${x.name} asks how it is really doing.</p><button class="opt" data-do="sale:0"><b><span>Show them everything</span><span class="num">${money(x.offer)}</span></b><small>An honest price. They will remember it kindly.</small></button><button class="opt" data-do="sale:1"><b><span>Say it has never been better</span><span class="num">${money(x.offer * 1.5)}</span></b><small>More money now. They will probably find out.</small></button><p class="small soft" style="margin-top:10px">Either way you can haggle next. One sale a month, so if they walk out you wait.</p><div class="row">${b('sell:' + id, 'Other buyers')}</div>` : `<h3 style="margin-top:16px">Who is interested</h3>${list.map(b => `<button class="opt" data-do="buyer:${b.k}"><b><span>${b.name}</span><span class="num">${money(b.offer)}</span></b><small>${b.k ? `It would make them ${v.mu >= 55 ? 'stronger' : 'weaker, if anything'}` : 'Pays in cash, asks nothing, tells nobody'}</small></button>`).join('')}`}</div>`, 1);
+}
 function rankScreen() {
   const r = RANKS[S.up], next = RANKS[S.up + 1], at = E.richList(S).findIndex(x => x.you) + 1; play('win'); world?.party();
-  show(`<div class="sheet rankup"><p>You have a new rank</p><h2>${r.name}</h2><div class="steps">${RANKS.map((_, i) => `<i class="${i < S.up ? 'past' : i === S.up ? 'now' : ''}"></i>`).join('')}</div><p>Net worth ${money(E.value(S))}. Number ${at} on the rich list.</p><div class="card"><b>Now open</b><ul>${r.opens.map(o => `<li>${o}</li>`).join('')}</ul></div>${next ? `<p class="small">Next: ${next.name}, at a net worth of ${money(next.worth)}.</p>` : ''}<div class="row"><button class="btn go" data-do="rankok" autofocus>Choose a gift</button></div></div>`, 1);
+  show(`<div class="sheet rankup"><p>You have a new rank</p><h2>${r.name}</h2><div class="steps">${RANKS.map((_, i) => `<i class="${i < S.up ? 'past' : i === S.up ? 'now' : ''}"></i>`).join('')}</div><p>Net worth ${money(E.value(S))}. Number ${at} on the rich list.</p><div class="card"><b>Now open</b><ul>${[...r.opens, ...(newFirms(S.up) ? [`Buy into ${newFirms(S.up)}`] : [])].map(o => `<li>${o}</li>`).join('')}</ul></div>${next ? `<p class="small">Next: ${next.name}, at a net worth of ${money(next.worth)}.</p>` : ''}<div class="row"><button class="btn go" data-do="rankok" autofocus>Choose a gift</button></div></div>`, 1);
 }
 function cityScreen(k) {
   going = k; const c = CITIES[k], no = E.cityLocked(S, k), hq = S.hq === k, br = S.offices.includes(k), old = CITIES[S.hq], mp = E.movePrice(S, k), op = E.officePrice(k), rent = c => S.floors.reduce((n, f) => n + E.FLOORS[f].rent, 0) * S.mod.cost * c.rent, back = E.officeSale(k), sell = old.home ? 0 : old.cost * .6;
@@ -330,6 +365,7 @@ function how() {
   show(`<div class="sheet"><div class="head"><h2>How to play</h2><button class="x" data-do="closeor" aria-label="Close">✕</button></div>
   <div class="card"><b>Each month</b><p>Test ideas, build the good ones, find customers, then press End month. Tests, building and sales all move forward together.</p></div>
   <div class="card"><b>Your empire</b><p>Raise your net worth and your number of profitable businesses to climb eight ranks. New ranks open new cities. Move your headquarters there for bigger ideas, or open branches. A rank is never taken away.</p></div>
+  <div class="card"><b>Companies</b><p>Buy shares in clubs, farms, mines and more, or deal with competitors. Prices follow what people say. Read the books to see the truth. You can lose everything you put in.</p></div>
   <div class="card"><b>Demand</b><p>Every idea has a true demand from 0 to 100 that you cannot see. The bar shows the likely range. Tests make it narrower. Below about 46 a product rarely pays for itself.</p></div>
   <div class="card"><b>Money</b><p>Agents are billed in dollars, so their naira cost moves with the rate. If the cash runs out once, you get one rescue. The second time is the end.</p></div>
   <div class="card"><b>Launch days, interviews and haggles</b><p>You play these yourself. Read the odds and the people, and know when to stop.</p></div>
@@ -347,6 +383,7 @@ function menu() {
 
 // ---------- buttons ----------
 const said = r => { if (r) { toast(r); play('bad'); } else play('tap'); sure = null; keep(); draw(); return !r; };
+const onFirm = (r, t) => { if (r) { play('bad'); return toast(r); } play('good'); sure = null; const y = screen_.querySelector('.sheet')?.scrollTop || 0; keep(); draw(); firmScreen(firm); const q = screen_.querySelector('.sheet'); if (q) q.scrollTop = y; if (t) toast(typeof t === 'function' ? t() : t); trophies(); };
 const ACT = {
   title: titleScreen, chapters, freeset: freeSet, how, menu: () => { sure = null; menu(); }, close: () => { show(''); draw(1); keep(); }, closeor: () => S ? (show(''), draw()) : titleScreen(),
   resume: k => { S = fetchGame(k); if (!S) return titleScreen(); news = true; shut = false; tab = 'today'; view('game'); draw(1); show(''); if (S.over) report(); else waiting(); },
@@ -367,6 +404,11 @@ const ACT = {
   hire: i => { if (said(E.hire(S, +i))) play('good'); }, fire: i => said(E.fire(S, +i)), train: i => said(E.train(S, +i)), floor: k => { if (said(E.buyFloor(S, k))) { play('floor'); toast(`${E.FLOORS[k].name} added`); if (innerWidth < 900) { shut = true; draw(); requestAnimationFrame(() => world?.size()); } } },
   mark: k => said(E.startLandmark(S, k)), borrow: n => said(E.borrow(S, +n)), repay: n => said(E.repay(S, +n)), pay: n => said(E.setPay(S, +n)),
   bills: (d, n) => said(d === 'in' ? E.save(S, +n) : E.unsave(S, +n)), usd: (d, n) => said(d === 'in' ? E.buyUsd(S, +n) : E.sellUsd(S, +n)), fund: (d, n) => said(d === 'in' ? E.buyFund(S, +n) : E.sellFund(S, +n)),
+  firm: k => { sure = null; play('tap'); firmScreen(k); }, sell: id => { play('tap'); sellScreen(+id); }, buyer: (k = '') => { buyer = k; sellScreen(selling, k); }, sellsure: () => { sure = 'sellall'; const y = screen_.scrollTop; firmScreen(firm); screen_.scrollTop = y; },
+  sale: lie => { const r = E.openSale(S, selling, buyer, lie === '1'); if (r) return toast(r); keep(); waiting(); },
+  offer: () => { const r = E.makeOffer(S, firm); if (r) return toast(r); keep(); waiting(); },
+  books: () => onFirm(E.checkBooks(S, firm), 'The books are open'), team: () => onFirm(E.teamUp(S, firm), 'You are working together'), licence: () => onFirm(E.license(S, firm), 'They will pay you every month'), poach: () => onFirm(E.poach(S, firm), () => { const a = S.agents.at(-1); return `${a.name}, ${E.ROLES[a.role].name.toLowerCase()} of skill ${a.skill}, starts today`; }),
+  buyshare: x => { const had = S.cos[firm].stake > .5; onFirm(E.buyShare(S, firm, +x), () => S.cos[firm].stake > .5 && !had ? `${COMPANIES[firm].name} is under your control` : 'Shares bought'); if (S.cos[firm].stake > .5 && !had) world?.party(); }, sellshare: x => onFirm(E.sellShare(S, firm, +x), 'Shares sold'), run: r => onFirm(E.setRun(S, firm, r)),
   city: k => cityScreen(k), rankok: () => { S.up = 0; if (!S.draft) E.offerCards(S, 'rank'); after(); },
   move: keep => { const k = going, r = E.moveTo(S, k, keep === '1'); if (r) return toast(r); show(''); tab = 'empire'; if (innerWidth < 900) shut = true; said(null); play('floor'); world?.party(); toast(`Welcome to ${CITIES[k].short}`); trophies(); requestAnimationFrame(() => world?.size()); },
   openoffice: () => { const k = going, r = E.openOffice(S, k); if (r) return toast(r); show(''); said(null); play('good'); toast(`${CITIES[k].short} office open`); trophies(); },

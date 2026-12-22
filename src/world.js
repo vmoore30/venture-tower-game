@@ -114,8 +114,8 @@ export function createWorld(canvas, opts = {}) {
 
   // ---------- Apex ----------
   const apex = new T.Group(); apex.position.set(-15.5, 0, -8.5); scene.add(apex);
-  const apexBody = box(5, 1, 5, '#3d4c66'), apexSign = sign('APEX', '#c5303b', '#fff', 5, 1.4), bands = [];
-  apex.add(apexBody, apexSign); for (let i = 0; i < 20; i++) { const b = box(5.05, .32, 5.05, winM, 0, 1 + i * 1.3, 0); b.castShadow = false; bands.push(b); apex.add(b); }
+  const apexBody = box(5, 1, 5, '#3d4c66'), apexSign = sign('APEX', '#c5303b', '#fff', 5, 1.4), oursSign = sign('OURS NOW', '#ffc916', '#1a1a1a', 5, 1.4), bands = [];
+  apex.add(apexBody, apexSign, oursSign); for (let i = 0; i < 20; i++) { const b = box(5.05, .32, 5.05, winM, 0, 1 + i * 1.3, 0); b.castShadow = false; bands.push(b); apex.add(b); }
 
   // ---------- things that fly ----------
   const N = 90, bits = new T.InstancedMesh(new T.BoxGeometry(.26, .26, .05), new T.MeshBasicMaterial(), N), fly = [...Array(N)].map(() => ({ life: 0 })), tint = ['#ffc916', '#e2506c', '#38b6a4', '#ffffff', '#4d86d1'].map(c => new T.Color(c));
@@ -164,9 +164,9 @@ export function createWorld(canvas, opts = {}) {
     return g;
   }
   let phase = DAY[0], out = false;
-  function update(S, desksOf, label) {
+  function update(S, desksOf, label, flags = []) {
     const moved = (S.hq || 'yaba') !== place; if (moved) buildStreet(S.hq || 'yaba');
-    const k = JSON.stringify([place, label, S.floors, S.agents.map(a => a.id + a.role), S.built, !!S.project]);
+    const k = JSON.stringify([place, label, flags, S.floors, S.agents.map(a => a.id + a.role), S.built, !!S.project]);
     if (k !== key) {
       const old = moved && key ? 0 : floorsN || 1; key = k; floorsN = S.floors.length; tower.clear(); people = []; pick = []; rises = []; smoke = []; sway = [];
       const crew = [...S.agents], fl = [...S.floors].sort((a, b) => (a === 'garden') - (b === 'garden'));
@@ -177,6 +177,7 @@ export function createWorld(canvas, opts = {}) {
       const sg = sign('VENTURE TOWER', '#ffc916', '#1a1a1a', 5.2, 1); sg.position.set(-.4, 1.05, D / 2 - .1); roof.add(sg, box(5.4, 1.16, .1, '#1a1a1a', -.4, 1.05, D / 2 - .18), box(.1, .6, .1, '#555', -2.4, .4, D / 2 - .2), box(.1, .6, .1, '#555', 1.6, .4, D / 2 - .2));
       if (S.floors.includes('power') || S.built.includes('solar')) for (const x of [-2, -.4]) { const p = box(1.4, .06, 1.2, '#24507e', x, .7, -.9); p.rotation.x = .5; roof.add(p); }
       if (label) { const p = sign(label, '#1b6f68', '#fff', 2.9, .62); p.position.set(-.4, 1.95, D / 2 - .1); roof.add(p, box(3.05, .74, .08, '#12302e', -.4, 1.95, D / 2 - .16)); }
+      flags.forEach((c, i) => { const x = W / 2 + .1, z = D / 2 - .1 - i * .62; roof.add(cyl(.035, .035, 1.9, '#e9e4d4', x, 1.1, z, 5), box(.03, .42, .55, c, x, 1.8, z - .3)); });
       // generator beside the building
       tower.add(box(1.3, .8, .8, '#d95b35', 5, .5, 1.6), box(.9, .3, .82, '#2b3a3d', 5, .5, 1.6), cyl(.06, .06, .5, '#2b3a3d', 5.4, 1.1, 1.6, 6));
       for (let i = 0; i < 5; i++) { const s = new T.Mesh(G('puff', () => new T.IcosahedronGeometry(.22, 1)), mat('#7f8a88', { transparent: true, opacity: .55 })); s.position.set(5.4, 1.4, 1.6); s.userData.o = i / 5; s.visible = false; tower.add(s); smoke.push(s); }
@@ -188,7 +189,7 @@ export function createWorld(canvas, opts = {}) {
     hemi.intensity = phase.hemi; sun.color.set(phase.sun); sun.intensity = phase.si; scene.fog.color.set(phase.fog); lagoon.material.color.set(theme.water).multiplyScalar(phase.lamp === 1 ? .55 : 1);
     const lit = !out || power; lampM.color.set(lit ? '#fff0b8' : '#6d6a58'); glowM.opacity = lit ? phase.lamp * .3 : 0; winM.color.set(out ? '#2c3950' : phase.lamp ? '#ffd98a' : '#a9c6d6'); paintWindows(phase.lamp, out);
     smoke.forEach(s => { s.visible = out && !power; });
-    const ah = 5 + S.rival * .2; apexBody.scale.y = ah; apexBody.position.y = ah / 2; apexSign.position.set(0, ah + .5, 2.56); bands.forEach((b, i) => { b.visible = 1 + i * 1.3 < ah - .4; });
+    const ah = 5 + S.rival * .2; apexBody.scale.y = ah; apexBody.position.y = ah / 2; apexSign.position.set(0, ah + .5, 2.56); oursSign.position.copy(apexSign.position); oursSign.visible = S.cos?.apex?.stake > .999; apexSign.visible = !oursSign.visible; bands.forEach((b, i) => { b.visible = 1 + i * 1.3 < ah - .4; });
     gl.shadowMap.needsUpdate = true; fit(); if (opts.still) draw(0);
   }
 

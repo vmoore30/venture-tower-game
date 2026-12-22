@@ -1,0 +1,24 @@
+// Companies you can deal with in empire mode: competitors, and businesses in other sectors. Only data here.
+// The rules are in the deals part of engine.js. Every company and person is invented.
+// worth: price of the whole company when it is doing averagely. rank: when it opens to you. vol: how much its fortunes swing.
+// gift: what you gain while you control it (more than half). Competitors only give theirs when you own all of it.
+// dollar: its value follows the dollar. sport: it plays cup finals.
+export const COMPANIES = {
+  apex: { rival: 1, name: 'Apex', owner: 'Rex Cole', sector: 'Your loudest competitor', icon: 'gate', rank: 2, worth: 40e6, vol: 4, gift: { ng: .15 }, does: 'Nigerian markets 15% bigger, and nobody takes your ideas', say: 'Copies fast, shouts louder.' },
+  quick: { rival: 1, name: 'Quickly', owner: 'Timi Fast', sector: 'Competitor, delivery and payments', icon: 'bus', rank: 1, worth: 22e6, vol: 6, gift: { growth: .1 }, does: 'Products grow 10% faster', say: 'Launches on Friday, apologises on Monday.' },
+  bird: { rival: 1, name: 'Bluebird Systems', owner: 'Professor Ade', sector: 'Competitor, serious software', icon: 'book', rank: 3, worth: 180e6, vol: 3, gift: { build: .15, sharp: .15 }, does: 'Building 15% faster, tests 15% clearer', say: 'Never late. Never early. Never fun.' },
+  nile: { rival: 1, name: 'Nile Labs', owner: 'Salma Farid', sector: 'Competitor, Cairo', icon: 'drop', rank: 4, worth: 650e6, vol: 4, gift: { af: .2 }, does: 'African markets 20% bigger', say: 'Everywhere you want to be, one month earlier.' },
+  hoops: { name: 'Ibadan Skylarks', sector: 'Basketball team', icon: 'hoop', rank: 1, worth: 9e6, vol: 7, sport: 'basketball', colour: '#e8892b', gift: { trust: .3 }, does: 'Public trust rises, and you play cup finals', say: 'Tall, loud, and usually two points short.' },
+  farm: { name: 'Benue Green Farms', sector: 'Agriculture', icon: 'sprout', rank: 1, worth: 13e6, vol: 5, colour: '#4c9a5b', gift: { fuel: .1 }, does: 'Farm gas trims your fuel bill by 10%', say: 'Yams, soya, and one very confident rooster.' },
+  club: { name: 'Surulere Rovers', sector: 'Football club', icon: 'ball', rank: 1, worth: 16e6, vol: 7, sport: 'football', colour: '#e2506c', gift: { trust: .5 }, does: 'Public trust rises, and you play cup finals', say: 'A hundred thousand coaches, all of them in the stand.' },
+  radio: { name: 'Radio Palaver', sector: 'Media', icon: 'mic', rank: 2, worth: 45e6, vol: 4, colour: '#9270b8', gift: { push: .2, trust: .3 }, does: 'Sales campaigns cost 20% less', say: 'If it happened, they argued about it at breakfast.' },
+  film: { name: 'Reel Palace Studios', sector: 'Film', icon: 'play', rank: 2, worth: 60e6, vol: 9, colour: '#d8536b', gift: { push: .15 }, does: 'Campaigns cost 15% less', say: 'Eleven films last year. Two had endings.' },
+  mine: { name: 'Jos Deep Mining', sector: 'Mining', icon: 'pick', rank: 3, worth: 170e6, vol: 8, dollar: 1, colour: '#ffc916', gift: {}, does: 'Sells in dollars, so it gains when the naira falls', say: 'Tin, a little gold, and a lot of stairs.' },
+  hotel: { name: 'Lagoon Rest', sector: 'Hotels', icon: 'door', rank: 3, worth: 140e6, vol: 4, colour: '#5b8bc9', gift: { border: .1 }, does: 'Opening abroad costs 10% less', say: 'The view is real. The gym is a room with a ball in it.' },
+  ship: { name: 'Blue Canoe Shipping', sector: 'Ports and shipping', icon: 'crate', rank: 4, worth: 600e6, vol: 5, dollar: 1, colour: '#2f7f96', gift: { border: .2 }, does: 'Opening abroad costs 20% less', say: 'It will arrive. They will not be drawn further.' },
+  power: { name: 'Bright Street Energy', sector: 'Energy', icon: 'plug', rank: 4, worth: 750e6, vol: 4, colour: '#f3e35b', gift: { fuel: .4, prod: .05 }, does: 'Fuel costs 40% less and products 5% less to run', say: 'They keep the lights on. Mostly theirs.' },
+  phone: { name: 'Hailer Mobile', sector: 'Telecoms', icon: 'phone', rank: 5, worth: 1.6e9, vol: 3, colour: '#38b6a4', gift: { growth: .15 }, does: 'Products grow 15% faster', say: 'Forty million customers, all on hold.' },
+  bank: { name: 'Big Tree Bank', sector: 'Banking', icon: 'coins', rank: 5, worth: 2.2e9, vol: 3, colour: '#8d6cab', gift: { cost: .08 }, does: 'Agents cost 8% less', say: 'Founded under a tree. The tree has a corner office.' },
+  thames: { name: 'Thames Athletic', sector: 'Football club, London', icon: 'ball', rank: 6, worth: 4e9, vol: 6, dollar: 1, sport: 'football', colour: '#f4f4f0', gift: { gl: .1, trust: .6 }, does: 'Worldwide markets 10% bigger, and cup finals', say: 'Two hundred years of history, nine of them good.' },
+};
+export const RUN = { invest: { name: 'Invest', note: 'Costs you now. It gets stronger every month.' }, steady: { name: 'Steady', note: 'Takes the normal profit.' }, milk: { name: 'Squeeze', note: '70% more profit now. It gets weaker every month.' } };

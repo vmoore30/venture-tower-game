@@ -1,6 +1,7 @@
 // Ideas, agent names and events. All businesses, people and figures are invented.
 import { CITIES } from './empire.js';
-import { officePrice, clamp, rnd, gauss, live, top, has, ventureNet, ventureRevenue, monthlyRevenue, base, judge, creditLimit, BASE_FX, fit, openDeal, makeAgent, makeIdea, desks, net, runway, agentCost } from './engine.js';
+import { COMPANIES } from './deals.js';
+import { officePrice, companyPrice, companySize, askPrice, owns, clamp, rnd, gauss, live, top, has, ventureNet, ventureRevenue, monthlyRevenue, base, judge, creditLimit, BASE_FX, fit, openDeal, makeAgent, makeIdea, desks, net, runway, agentCost } from './engine.js';
 
 export const NAMES = ['Kite', 'Abacus', 'Lantern', 'Pepper', 'Drum', 'Compass', 'Needle', 'Basket', 'Anchor', 'Chalk', 'Thimble', 'Mango', 'Bolt', 'Ferry', 'Cowrie', 'Torch', 'Plank', 'Whistle', 'Marble', 'Saffron', 'Ledger', 'Pulley', 'Coral', 'Tinder', 'Gourd', 'Ribbon', 'Hammer', 'Sparrow', 'Cobalt', 'Pebble', 'Trowel', 'Beacon', 'Sesame', 'Bobbin', 'Rudder', 'Clover'];
 
@@ -36,13 +37,18 @@ export const IDEAS = [
 const T = v => v ? base(v).name : 'your product';
 const hit = (v, f) => { if (v) for (const k in v.reg) v.reg[k].rev *= f; };
 const lose = (S, n) => { S.cash -= Math.round(n); };
-const m = n => '₦' + (n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'm' : Math.round(n / 1e3) + 'k');
+const m = n => '₦' + (n >= 1e9 ? (n / 1e9).toFixed(2).replace(/\.?0+$/, '') + 'bn' : n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'm' : Math.round(n / 1e3) + 'k');
 const some = S => live(S).length > 0;
 
 // w: how likely it is to come up. tier: the hardest level of story it waits for.
 // Choices: q is how sound the decision is, whatever luck does with it. The report uses q, never the outcome.
 // Which branch an event is about. how: 0 any branch by name, 1 the dearest by name, 2 the dearest by key.
 const office = (S, how = 0) => { const k = how ? [...S.offices].sort((a, b) => CITIES[b].cost - CITIES[a].cost)[0] : S.offices[S.month % S.offices.length]; return how === 2 ? k : CITIES[k].short; };
+
+// The company an event is about: a competitor going under, a team you control, or a place where people work with their hands.
+const sinking = S => Object.keys(S.cos || {}).filter(k => COMPANIES[k].rival && S.rank >= COMPANIES[k].rank && !owns(S, k) && S.cos[k].seen < 27).sort((a, b) => S.cos[a].seen - S.cos[b].seen)[0];
+const mine = (S, f) => Object.keys(S.cos || {}).find(k => COMPANIES[k][f] && S.cos[k].stake > .5);
+const works = S => ['mine', 'ship', 'power', 'farm'].find(k => S.cos?.[k]?.stake > .5);
 
 export const EVENTS = {
   rescue: {
@@ -255,4 +261,36 @@ export const EVENTS = {
     { t: 'Honour the lower price', h: 'It costs you, and they will tell people', cost: (S, x) => x.u * .5, q: .9, f: (S, x) => { S.trust += 6; hit(x.v, 1.1); return 'They tell people. People come.'; } },
     { t: 'Give every office the same price list', h: 'Slower this month, tidier for good', q: .8, f: (S, x) => { hit(x.v, .97); if (x.v) x.v.q = clamp(x.v.q + 6); return 'It takes one page. It should have been done a year ago.'; } },
     { t: 'Let them fight it out', h: 'Competition is healthy, says someone', q: .2, f: (S, x) => { hit(x.v, .88); return 'Both offices win. The customer leaves.'; } }] },
+  // ---- companies you have dealings with ----
+  lemon: { who: 'press', w: 90, when: S => S.flags.lemon > 0 && S.month >= S.flags.lemon, title: 'The buyer has opened the box', text: S => `${COMPANIES[S.flags.lemonco]?.name || 'The quiet buyer'} has found what you did not mention about the product you sold for ${m(S.flags.lemonp)}. They have the messages. All of them.`, choices: [
+    { t: 'Give half the money back and say sorry', h: 'Expensive, and it ends', cost: S => S.flags.lemonp * .5, q: .9, f: S => { S.flags.lemon = 0; const c = S.cos[S.flags.lemonco]; if (c) c.rel -= 10; return 'They take the money and the apology. They frame neither.'; } },
+    { t: 'See them in court', h: 'You did hide it', q: .05, f: S => { S.flags.lemon = 0; const c = S.cos[S.flags.lemonco]; if (c) c.rel -= 60; S.trust -= 16; lose(S, S.flags.lemonp * (rnd(S) < .7 ? .9 : .2)); return 'The judge reads your messages aloud, in order, with pauses.'; } }] },
+  mayday: { who: 'bank', w: 9, gap: 9, when: S => sinking(S), title: S => `${COMPANIES[sinking(S)].name} is in trouble`, text: S => `${COMPANIES[sinking(S)].owner} has come to see me about a loan, and I said no. You did not hear it from me. They would listen to almost anyone today.`, choices: [
+    { t: 'Lend a hand for a 15% share', h: 'They get stronger, and they remember it', cost: S => companyPrice(S, sinking(S)) * .13, q: .85, f: S => { const c = S.cos[sinking(S)]; c.stake = Math.min(1, c.stake + .15); c.form = clamp(c.form + 14); c.rel += 35; return 'You shake hands across a table with three chairs missing. They will not forget it.'; } },
+    { t: 'Offer to buy the whole thing', h: 'A low price, if you can pay it. You have not seen the books.', when: S => S.cash > askPrice(S, sinking(S)) * .7, q: .6, f: S => { const k = sinking(S); openDeal(S, 'buyout', askPrice(S, k)); S.deal.co = k; return ''; } },
+    { t: 'Let them sink', h: 'One competitor fewer to worry about, for now', q: .5, f: S => { const c = S.cos[sinking(S)]; c.form = clamp(c.form - 10); c.rel -= 12; for (const v of live(S)) v.pressure = 0; return 'You send a kind message. They read it, and do not reply.'; } }] },
+  star: { who: 'press', w: 9, gap: 9, when: S => mine(S, 'sport'), title: S => `A bid for the best player at ${COMPANIES[mine(S, 'sport')].name}`, text: S => `A richer club will pay ${m(companySize(S, mine(S, 'sport')) * .14)} for your captain, tonight. The captain\u2019s mother is on the radio saying no.`, choices: [
+    { t: 'Sell the captain', h: 'Money now, a weaker team', q: S => S.cos[mine(S, 'sport')].form > 65 ? .8 : .45, f: S => { const k = mine(S, 'sport'); S.cash += companySize(S, k) * .14; S.cos[k].form = clamp(S.cos[k].form - 14); S.trust -= 3; return 'Somebody burns a shirt. It turns out to be the wrong shirt.'; } },
+    { t: 'Keep the captain, on better pay', h: 'The team settles', cost: S => companySize(S, mine(S, 'sport')) * .03, q: .8, f: S => { const k = mine(S, 'sport'); S.cos[k].form = clamp(S.cos[k].form + 7); S.trust += 4; return 'The mother sends jollof for the whole squad.'; } }] },
+  seam: { who: 'orch', w: 9, gap: 10, when: S => S.cos?.mine?.stake > .5, title: 'Something shiny at the bottom', text: () => 'The night shift at Jos Deep has found a new seam. It may be gold. It may be a very good reflection.', choices: [
+    { t: 'Survey it first', h: 'Slower, and you will know', cost: S => companySize(S, 'mine') * .015, q: .95, f: S => { S.cos.mine.form = clamp(S.cos.mine.form + 11); return 'It is mostly tin, with some gold. Mostly tin is still quite good.'; } },
+    { t: 'Drill now, ask later', h: 'Could be a fortune, could be a flood', cost: S => companySize(S, 'mine') * .03, q: .35, f: S => { const ok = rnd(S) < .45; S.cos.mine.form = clamp(S.cos.mine.form + (ok ? 32 : -18)); return ok ? 'Gold. Actual gold. People start being very polite to you.' : 'Water. A great deal of water.'; } },
+    { t: 'Leave it', h: 'Not every shine is yours', q: .55, f: () => 'The night shift names it after you anyway.' }] },
+  strike: { who: 'tola', w: 8, gap: 9, when: S => works(S), title: S => `The workers at ${COMPANIES[works(S)].name} have stopped`, text: S => `Nobody has gone in at ${COMPANIES[works(S)].name} since Monday. They want proper boots and Sundays. I have seen the boots. I would have stopped on Sunday.`, choices: [
+    { t: 'Agree to both', h: 'It costs money and it is fair', cost: S => companySize(S, works(S)) * .02, q: 1, f: S => { const c = S.cos[works(S)]; c.form = clamp(c.form + 7); S.trust += 5; return 'They are back by noon. By Friday they have beaten last month.'; } },
+    { t: 'Wait them out', h: 'They have to eat. So do you.', q: .3, f: S => { const c = S.cos[works(S)]; c.form = clamp(c.form - 16); return 'They can wait longer than you can. Mama Tola has been feeding them.'; } },
+    { t: 'Bring in new people', h: 'Quick, and everybody will know', q: .05, f: S => { const c = S.cos[works(S)]; c.form = clamp(c.form - 6); S.trust -= 14; return 'The new people last a week. The photographs last longer.'; } }] },
+  rains: { who: 'tola', w: 9, gap: 10, when: S => S.cos?.farm?.stake > .5, title: 'The rains are late', text: () => 'Benue Green is dry to the ankle. My uncle farmed there. He said the sky owes nobody anything.', choices: [
+    { t: 'Pay for pumps and pipes', h: 'Works this year and next', cost: S => companySize(S, 'farm') * .035, q: .95, f: S => { S.cos.farm.form = clamp(S.cos.farm.form + 12); return 'Green in rows. The rooster takes the credit.'; } },
+    { t: 'Wait for the sky', h: 'It has always come before', q: .3, f: S => { const ok = rnd(S) < .4; S.cos.farm.form = clamp(S.cos.farm.form + (ok ? 6 : -20)); return ok ? 'It comes, eleven days late, all at once.' : 'It does not come. The rooster is quiet.'; } }] },
+  onair: { who: 'press', w: 8, gap: 12, when: S => S.cos?.radio?.stake > .5 && some(S), title: 'Your own station has a story about you', text: (S, x) => `Radio Palaver has three listeners who say ${T(x.v)} overcharged them. It is true. It goes out at eight, unless somebody upstairs says otherwise.`, choices: [
+    { t: 'Let it run, and refund them on air', h: 'It will sting for a week', cost: (S, x) => x.u * .4, q: 1, f: S => { S.trust += 9; S.cos.radio.form = clamp(S.cos.radio.form + 8); return 'People had assumed you owned the station to keep it quiet. Now they listen to it.'; } },
+    { t: 'Have a word upstairs', h: 'You are upstairs', q: .05, f: (S, x) => { if (rnd(S) < .3) return 'It is replaced by forty minutes of highlife. Nobody finds out.'; S.trust -= 18; S.cos.radio.form = clamp(S.cos.radio.form - 14); hit(x.v, .9); return 'The presenter resigns, live, and explains why.'; } }] },
+  premiere: { who: 'press', w: 9, gap: 9, when: S => S.cos?.film?.stake > .5, title: 'Two scripts, one budget', text: () => 'Reel Palace can make one film. "Lagos Must Fall" has a star, a helicopter and no second page. "My Mother\u2019s Generator" has a new writer and made the cleaner cry.', choices: [
+    { t: 'The one with the helicopter', h: 'Expensive. The star has fans.', cost: S => companySize(S, 'film') * .05, q: .45, f: S => { const ok = rnd(S) < .5; S.cos.film.form = clamp(S.cos.film.form + (ok ? 22 : -14)); return ok ? 'They cheer the helicopter. They cheer it twice.' : 'The helicopter was the best actor in it.'; } },
+    { t: 'The one that made the cleaner cry', h: 'Cheaper. Nobody knows the writer yet.', cost: S => companySize(S, 'film') * .015, q: .85, f: S => { const ok = rnd(S) < .65; S.cos.film.form = clamp(S.cos.film.form + (ok ? 18 : -5)); if (ok) S.trust += 3; return ok ? 'It runs for eleven weeks. Generator sales rise.' : 'Lovely reviews. Eleven of them, one per ticket.'; } },
+    { t: 'Make nothing this year', h: 'Costs nothing. Studios that make no films tend to fade.', q: .3, f: S => { S.cos.film.form = clamp(S.cos.film.form - 7); return 'The cleaner takes the second script home and reads it again.'; } }] },
+  mast: { who: 'judge', w: 8, gap: 12, when: S => S.cos?.phone?.stake > .5, title: 'Hailer Mobile went silent for a day', text: () => 'Forty million people could not make a call yesterday. Several say it was the best day of their lives. The regulator is not one of them.', choices: [
+    { t: 'Give everyone a day of credit', h: 'A large number, times a small number', cost: S => companySize(S, 'phone') * .012, q: 1, f: S => { S.trust += 8; S.cos.phone.form = clamp(S.cos.phone.form + 6); return 'Nobody has ever been given anything by a phone company. It makes the news for a week.'; } },
+    { t: 'Blame the weather', h: 'It was sunny', q: .1, f: S => { S.trust -= 11; S.cos.phone.form = clamp(S.cos.phone.form - 9); return 'It was sunny everywhere. People post photographs of the sun.'; } }] },
 };
