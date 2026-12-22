@@ -1,5 +1,6 @@
 // The story: eight chapters, each a fixed starting position with a goal and a deadline.
-import { live, monthlyRevenue, ventureNet, ventureRevenue, net, regionRevenue, has } from './engine.js';
+import { RANKS } from './empire.js';
+import { rankNeeds, live, monthlyRevenue, ventureNet, ventureRevenue, net, regionRevenue, has } from './engine.js';
 
 export const CAST = {
   tola: { name: 'Mama Tola', role: 'Landlady, retired market treasurer' },
@@ -126,15 +127,9 @@ export const CHAPTERS = [
   },
 ];
 
-export const FREE_GOALS = [
-  { ...revenue(3e6), t: 'Nigeria: earn ₦3m a month' },
-  { ...abroad('af', 1), t: 'Africa: one product earning across the continent' },
-  { ...revenue(60e6), t: 'Global: earn ₦60m a month' },
-];
-
-export const goalsOf = S => S.mode === 'story' ? CHAPTERS[S.ch].goals : FREE_GOALS;
-export const goalState = S => goalsOf(S).map(g => { const [have, want] = g.f(S); return { t: g.t, have, want, money: g.money, done: have >= want }; });
-export const isWon = S => goalState(S).every(g => g.done);
+// In free play the goals are whatever the next rank asks for.
+export const goalState = S => S.mode !== 'story' ? rankNeeds(S).map(g => ({ ...g, done: g.have >= g.want })) : CHAPTERS[S.ch].goals.map(g => { const [have, want] = g.f(S); return { t: g.t, have, want, money: g.money, done: have >= want }; });
+export const isWon = S => S.mode === 'story' ? goalState(S).every(g => g.done) : S.rank >= RANKS.length - 1;
 
 export function chapterOptions(n, perks = []) {
   const c = CHAPTERS[n], mods = perks.map(p => p.mod).filter(Boolean), trust = perks.reduce((a, p) => a + (p.trust || 0), 0);

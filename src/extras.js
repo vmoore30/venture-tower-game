@@ -1,5 +1,6 @@
 // What keeps one run different from the next: favour cards, missions, seasons, founders and trophies.
 import { clamp, live, byId, base, monthlyRevenue, runway, net, value, ventureNet, cap, unit, has, desks, rnd } from './engine.js';
+import { CITIES } from './empire.js';
 
 // ---------- favour cards: one use each, up to four in hand ----------
 // on: what the card is played on. can: whether it would do anything now.
@@ -45,6 +46,7 @@ export const MISSIONS = {
   trust: { t: 'Win eight more public trust', n: 8, when: S => S.trust < 78, start: S => S.trust, at: (S, m) => Math.floor(S.trust - m.from) },
   grow: { t: (S, m) => `Reach ${nm(m.goal)} a month in sales`, n: 1, when: S => monthlyRevenue(S) > 4e5, start: S => 0, goal: S => big(monthlyRevenue(S) * 1.45), at: (S, m) => monthlyRevenue(S) >= m.goal ? 1 : 0 },
   black: { t: 'Make money in a month', n: 1, when: S => live(S).length && net(S) < 0, at: S => S.lastNet > 0 ? 1 : 0 },
+  office: { t: 'Open an office in another city', n: 1, when: S => S.mode === 'free' && S.rank > 0 && S.offices.length < 8 && S.cash > 4e6, start: S => S.offices.length, at: (S, m) => S.offices.length - m.from },
   full: { t: 'Fill every desk', n: 1, when: S => desks(S) - S.agents.length > 0 && desks(S) - S.agents.length < 4, at: S => S.agents.length >= desks(S) ? 1 : 0 },
   ahead: { t: 'Earn more than Apex', n: 1, when: S => S.tier > 2 && monthlyRevenue(S) < S.rex.rev && monthlyRevenue(S) > S.rex.rev * .3, at: S => monthlyRevenue(S) > S.rex.rev ? 1 : 0 },
 };
@@ -88,6 +90,11 @@ export const TROPHIES = {
   trust: ['Everyone\u2019s neighbour', 'Reach public trust of 90', S => S.trust >= 90],
   tidy: ['Clear head', 'Finish a run with a decision score of 90', null],
   brave: ['No safety net', 'Win on Brutal', S => S.level === 'brutal' && S.flags.champion],
+  move: ['Moving day', 'Run the business from a new city', S => S.stat.moves > 0],
+  oga: ['Who is the Oga?', 'Reach the rank of Oga', S => S.mode === 'free' && S.rank >= 3],
+  five: ['On every map', 'Have offices in five cities', S => S.mode === 'free' && S.offices.length >= 4],
+  abroad: ['Long way from Yaba', 'Put your headquarters outside Africa', S => S.mode === 'free' && CITIES[S.hq].stage === 3],
+  legend: ['Nobody above you', 'Reach the rank of Legend', S => S.mode === 'free' && S.rank >= 7],
   mark: ['On the skyline', 'Finish a landmark', S => S.built.length > 0],
   daily: ['Daily bread', 'Finish a daily challenge', null],
   story: ['From Yaba to the world', 'Finish the story', null],

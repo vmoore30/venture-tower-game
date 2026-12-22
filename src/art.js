@@ -42,3 +42,22 @@ ${CITIES.map(([n, lo, la, at, side, dy]) => { const [x, y] = xy(lo, la), on = re
 ${far.map(([n, x, y]) => `${globe ? `<path d="M${lx} ${ly}Q${(lx + x) / 2} ${(ly + y) / 2 - 40} ${x} ${y}" fill="none" stroke="#ffc916" stroke-width="2"/>` : ''}<circle cx="${x}" cy="${y}" r="4" fill="${globe ? '#ffc916' : '#2c7f86'}"/><text x="${x > 180 ? Math.min(x, 346) : x + 7}" y="${y + (x > 180 ? 17 : 4)}" text-anchor="${x > 180 ? 'end' : 'start'}" class="far">${n}</text>`).join('')}
 <circle cx="${lx}" cy="${ly}" r="9" fill="#12302e"/><circle cx="${lx}" cy="${ly}" r="4" fill="#ffc916"/><text x="${lx + 13}" y="${ly - 6}" class="on">Lagos</text></svg>`;
 }
+
+// A small picture of each city, for the empire page.
+const SKYLINE = {
+  yaba: ['#f7b267', '#c98e5e', '#e9774c', 16, '<path d="M20 58h30v-9q0-3-3-3H23q-3 0-3 3z" fill="#ffc916"/><path d="M20 53h30" stroke="#1a1a1a" stroke-width="2"/><circle cx="27" cy="59" r="3" fill="#1a1a1a"/><circle cx="43" cy="59" r="3" fill="#1a1a1a"/>'],
+  island: ['#7cc4d4', '#2f93b5', '#dfeef0', 34, '<path d="M0 54q40-20 80 0t80 0" fill="none" stroke="#fff" stroke-width="3"/><path d="M20 47v13M40 44v16M60 47v13M100 58v4M120 60v3" stroke="#fff" stroke-width="2"/>'],
+  abuja: ['#bfe0c0', '#8fa65c', '#f6f1e2', 14, '<path d="M88 56q4-34 34-34t38 34z" fill="#857e70"/><path d="M28 56V44h24v12z" fill="#fff"/><path d="M30 44a10 10 0 0 1 20 0z" fill="#e0b23c"/><path d="M24 56V30M56 56V30" stroke="#fff" stroke-width="3"/>'],
+  kano: ['#f9d58d', '#d6a767', '#c98549', 10, '<path d="M0 58V38l5-5 5 5 5-5 5 5 5-5 5 5 5-5 5 5 5-5 5 5 5-5 5 5v5h4V30l6-6 6 6v8h20v-8l6-6 6 6v13h4v-5l5-5 5 5 5-5 5 5 5-5 5 5 5-5 5 5v20z" fill="#b8763f"/><path d="M72 58V46a8 8 0 0 1 16 0v12z" fill="#6d4022"/>'],
+  accra: ['#ffb98a', '#2a8fb8', '#f6ead0', 16, '<path d="M92 56V26h40v30h-9V38h-22v18z" fill="#fff3d6"/><path d="M112 8l2.6 6 6.4.5-5 4 1.700 6.300-5.700-3.500-5.700 3.500 1.700-6.300-5-4 6.400-.5z" fill="#1d2327"/><path d="M14 58h34l-6 6H20z" fill="#e2506c"/>'],
+  nairobi: ['#f3c56b', '#8ea35c', '#d8c4a4', 22, '<path d="M0 56l34-30 34 30z" fill="#7f93a0"/><path d="M26 33l8-7 8 7-4 3-4-3-4 3z" fill="#fff"/><path d="M104 56V20h16v36z" fill="#c98a68"/><path d="M100 20h24l-4-6h-16z" fill="#efe6d4"/><path d="M140 58V42" stroke="#6b4a30" stroke-width="3"/><path d="M122 43q18-14 36 0z" fill="#5e7f3c"/>'],
+  joburg: ['#f2a77d', '#b79b62', '#9fb0b8', 32, '<path d="M108 58l2-46h4l2 46z" fill="#eee9dd"/><rect x="104" y="14" width="16" height="7" rx="2" fill="#d8536b"/><path d="M112 12V3" stroke="#eee9dd" stroke-width="2"/><path d="M4 58l12-18h22l12 18z" fill="#e0bd62"/>'],
+  dubai: ['#fbd9a5', '#e8cf9c', '#a8cbd6', 34, '<path d="M108 58V34h2V22h2V12h2V2h1v10h2v10h2v12h2v24z" fill="#7fa8b8"/><path d="M30 58q0-38 20-42 4 20-2 42z" fill="#fff"/>'],
+  london: ['#b9cbd1', '#8c9a80', '#a85a44', 18, '<path d="M108 58V20l6-10 6 10v38z" fill="#cbb387"/><circle cx="114" cy="26" r="4" fill="#fff"/><circle cx="42" cy="34" r="20" fill="none" stroke="#fff" stroke-width="2.500"/><path d="M22 34h40M42 14v40M28 20l28 28M56 20L28 48M42 34l-8 24M42 34l8 24" stroke="#fff" stroke-width="1.200"/>'],
+  newyork: ['#8fb7d6', '#6f8796', '#b8785a', 40, '<path d="M100 58V30h4V20h4v-8h3V2h2v10h3v8h4v10h4v28z" fill="#e6d9c0"/><path d="M0 52h74" stroke="#6b4a36" stroke-width="4"/><path d="M16 58V22h6v36zM52 58V22h6v36z" fill="#8a5f48"/><path d="M0 40q12-2 19-17 18 40 36 0 7 15 19 17" fill="none" stroke="#fff" stroke-width="1.500"/>'],
+};
+export function cityArt(k) {
+  const [sky, ground, wall, h, extra] = SKYLINE[k]; let s = k.length * 97, o = ''; const r = () => (s = s * 16807 % 2147483647) / 2147483647;
+  for (let i = 0; i < 13; i++) { const y = 6 + r() * h; o += `<rect x="${i * 13 - 4}" y="${(58 - y).toFixed(1)}" width="12" height="${y.toFixed(1)}" fill="${wall}" opacity="${(.55 + r() * .4).toFixed(2)}"/>`; }
+  return `<svg class="city" viewBox="0 0 160 68" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><rect width="160" height="68" fill="${sky}"/>${o}<rect y="57" width="160" height="11" fill="${ground}"/>${extra}</svg>`;
+}

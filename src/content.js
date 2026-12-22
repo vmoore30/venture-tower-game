@@ -1,5 +1,6 @@
 // Ideas, agent names and events. All businesses, people and figures are invented.
-import { clamp, rnd, gauss, live, top, has, ventureNet, ventureRevenue, monthlyRevenue, base, judge, creditLimit, BASE_FX, fit, openDeal, makeAgent, makeIdea, desks, net, runway, agentCost } from './engine.js';
+import { CITIES } from './empire.js';
+import { officePrice, clamp, rnd, gauss, live, top, has, ventureNet, ventureRevenue, monthlyRevenue, base, judge, creditLimit, BASE_FX, fit, openDeal, makeAgent, makeIdea, desks, net, runway, agentCost } from './engine.js';
 
 export const NAMES = ['Kite', 'Abacus', 'Lantern', 'Pepper', 'Drum', 'Compass', 'Needle', 'Basket', 'Anchor', 'Chalk', 'Thimble', 'Mango', 'Bolt', 'Ferry', 'Cowrie', 'Torch', 'Plank', 'Whistle', 'Marble', 'Saffron', 'Ledger', 'Pulley', 'Coral', 'Tinder', 'Gourd', 'Ribbon', 'Hammer', 'Sparrow', 'Cobalt', 'Pebble', 'Trowel', 'Beacon', 'Sesame', 'Bobbin', 'Rudder', 'Clover'];
 
@@ -40,6 +41,9 @@ const some = S => live(S).length > 0;
 
 // w: how likely it is to come up. tier: the hardest level of story it waits for.
 // Choices: q is how sound the decision is, whatever luck does with it. The report uses q, never the outcome.
+// Which branch an event is about. how: 0 any branch by name, 1 the dearest by name, 2 the dearest by key.
+const office = (S, how = 0) => { const k = how ? [...S.offices].sort((a, b) => CITIES[b].cost - CITIES[a].cost)[0] : S.offices[S.month % S.offices.length]; return how === 2 ? k : CITIES[k].short; };
+
 export const EVENTS = {
   rescue: {
     who: 'bank', title: 'The account is empty', text: S => `Salaries of machines are still salaries. You are ${m(-S.cash)} short, and this is the only time anyone will catch you.`,
@@ -232,4 +236,23 @@ export const EVENTS = {
   applause: { who: 'orch', w: 3, title: 'A letter, by hand', when: S => S.trust > 58 && some(S), text: (S, x) => `Someone has written to say ${T(x.v)} saved their shop. There are two pages and a pressed flower.`, choices: [
     { t: 'Read it to everyone', h: 'They will work harder for it', f: S => { for (const v of live(S)) v.q = clamp(v.q + 5); return 'Nobody says anything for a moment. Then everybody goes back to work a little faster.'; } },
     { t: 'Ask to publish it', h: 'People trust people', f: (S, x) => { hit(x.v, 1.12); S.trust += 3; return 'She says yes, if you spell her name properly. You do.'; } }] },
+  // ---- the empire: these need branch offices or a headquarters away from Yaba ----
+  branch: { who: 'orch', w: 6, when: S => S.offices?.length > 0, title: S => `The ${office(S)} office has gone quiet`, text: S => `Nobody in ${office(S)} has sent a report for three weeks. The last one said "all is well" and was signed by the cleaner.`, choices: [
+    { t: 'Go there yourself', h: 'A ticket, and a week of your time', cost: (S, x) => x.u * .4, q: .95, f: (S, x) => { hit(x.v, 1.12); S.trust += 2; return 'Everyone was fine, busy, and terrified of the report form. You throw the form away. Sales jump.'; } },
+    { t: 'Send your best agent', h: 'It comes back knowing more', q: .75, f: (S, x) => { if (x.a.skill < 5 && rnd(S) < .6) { x.a.skill++; return `${x.a.name} sorts it out in a day and returns with a skill, a hat and a new accent.`; } return `${x.a.name} sorts it out. The hat was non-refundable.`; } },
+    { t: 'Assume all is well', h: 'It did say so', q: .15, f: (S, x) => { if (rnd(S) < .4) return 'All is, in fact, well.'; lose(S, x.u * 1.6 * x.h); return 'All was not well. The cleaner had been running the office, and rather better than the manager.'; } }] },
+  welcome: { who: 'press', w: 14, gap: 6, when: S => S.flags.moved && S.month - S.flags.moved < 4 && S.hq !== 'yaba', title: S => `${CITIES[S.hq].short} wants to know who you are`, text: S => `You are new here. A local radio station will give you ten minutes, live, at breakfast. All of ${CITIES[S.hq].short} listens to it in traffic.`, choices: [
+    { t: 'Talk about their problems, not your tower', h: 'You will need to have asked around first', q: 1, cost: (S, x) => x.u * .25, f: (S, x) => { S.trust += 8; hit(x.v, 1.08); return 'You mention the one junction everybody hates. The phones do not stop.'; } },
+    { t: 'Tell them how big you are', h: 'It worked at home', q: .3, f: S => { S.trust -= 4; S.rival = clamp(S.rival - 4); return 'They play a song over your last two minutes.'; } },
+    { t: 'Let Orch do it', h: 'What could go wrong', q: .5, f: (S, x) => { if (rnd(S) < .5) { S.trust += 11; return 'Orch is asked back. Orch now has a weekly slot and a theme tune.'; } S.trust -= 3; return 'Orch reads the terms and conditions, in full, with feeling.'; } }] },
+  suitor: { who: 'rex', w: 4, gap: 14, when: S => S.offices?.some(k => k !== 'yaba'), title: S => `Rex wants your ${office(S, 1)} office`, text: S => `"I will give you ${m(officePrice(office(S, 2)) * 1.6)} for it, today," says Rex. "I need somewhere to put my trophies." Rex does not have trophies.`, choices: [
+    { t: 'Sell it to Rex', h: 'Well above what it is worth. You lose the city, the desks and the rank progress it counts for.', when: S => S.agents.length <= desks(S) - 3, q: S => S.cash < officePrice(office(S, 2)) ? .85 : .5, f: S => { const k = office(S, 2); S.offices = S.offices.filter(o => o !== k); S.cash += officePrice(k) * 1.6; S.rival = clamp(S.rival + 8); return 'He measures the shelves before you have left the building.'; } },
+    { t: 'Keep it', h: 'The answer is no', q: S => S.cash < officePrice(office(S, 2)) ? .5 : .9, f: S => { S.trust += 2; return '"Then I shall open next door," says Rex, and does not.'; } }] },
+  visitor: { who: 'tola', w: 6, gap: 40, when: S => S.hq !== 'yaba' && S.month - S.flags.moved > 2, title: S => `Mama Tola has come to see ${CITIES[S.hq].short}`, text: S => S.offices.includes('yaba') ? 'She has walked every floor and touched every wall. "So," she says. "You kept my roof as well. Good. A person who sells the first pot forgets how to cook."' : 'She has walked every floor and touched every wall. "So," she says. "And my roof? You left it, just like that?"', choices: [
+    { t: 'Ask her what you are getting wrong', h: 'She has a list', q: .95, f: S => { S.trust += 4; for (const v of live(S)) v.q = clamp(v.q + 8); return 'It is a long list and she is right about all of it. Every product is better by Friday.'; } },
+    { t: 'Give her a tour of the good parts', h: 'She has already seen the other parts', q: .5, f: S => { S.trust += 2; return 'She nods at each floor, and then asks why the lift smells.'; } }] },
+  twooffices: { who: 'orch', w: 5, when: S => S.offices?.length > 1 && some(S), title: 'Two offices, one customer', text: S => `${CITIES[S.offices[0]].short} and ${CITIES[S.offices[1]].short} both signed the same customer, at different prices. The customer finds this very funny.`, choices: [
+    { t: 'Honour the lower price', h: 'It costs you, and they will tell people', cost: (S, x) => x.u * .5, q: .9, f: (S, x) => { S.trust += 6; hit(x.v, 1.1); return 'They tell people. People come.'; } },
+    { t: 'Give every office the same price list', h: 'Slower this month, tidier for good', q: .8, f: (S, x) => { hit(x.v, .97); if (x.v) x.v.q = clamp(x.v.q + 6); return 'It takes one page. It should have been done a year ago.'; } },
+    { t: 'Let them fight it out', h: 'Competition is healthy, says someone', q: .2, f: (S, x) => { hit(x.v, .88); return 'Both offices win. The customer leaves.'; } }] },
 };

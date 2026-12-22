@@ -1,5 +1,6 @@
 // Simulated players. They only use what a real player can see on screen.
 import * as E from '../src/engine.js';
+import { CITIES } from '../src/empire.js';
 import * as X from '../src/extras.js';
 import * as St from '../src/story.js';
 export function careful(S) {
@@ -32,7 +33,12 @@ export function careful(S) {
     if (v.age < 8 && okRun(6e5) && S.cash > 3e6) E.pushSales(S, v.id);
   }
   const want = S.mode === 'story' && St.CHAPTERS[S.ch].goals.some(x => /cash/.test(x.t)) && S.month > 6 ? [] : ['sales', 'power', 'africa', 'lab', 'global', 'finance', 'legal'];
-  for (const f of want) if (!E.has(S, f)) { if (S.cash > E.FLOORS[f].cost + Math.max(3e6, E.costs(S).total * 1.5)) E.buyFloor(S, f); break; }
+  for (const f of want) if (!E.has(S, f)) { if (E.rankFor(S, f)) continue; if (S.cash > E.FLOORS[f].cost + Math.max(3e6, E.costs(S).total * 1.5)) E.buyFloor(S, f); break; }
+  if (S.mode === 'free' && (S.floors.length > 1 || S.cash > 1e7)) { // grow the empire with money that is not needed soon
+    const spare = S.cash - Math.max(4e6, E.costs(S).total * 3), can = Object.keys(CITIES).filter(k => k !== S.hq && !E.cityLocked(S, k));
+    const up = can.filter(k => CITIES[k].stage > CITIES[S.hq].stage && E.movePrice(S, k) < spare).sort((a, b) => CITIES[b].size - CITIES[a].size)[0];
+    if (up) E.moveTo(S, up, true); else { const o = can.filter(k => !S.offices.includes(k)).sort((a, b) => CITIES[a].cost - CITIES[b].cost)[0]; if (o && S.rank && E.officePrice(o) < spare) E.openOffice(S, o); }
+  }
   E.autoAssign(S);
 }
 export function reckless(S) { // spends early, never tests

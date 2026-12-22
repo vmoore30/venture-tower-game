@@ -1,6 +1,7 @@
 import * as E from './engine.js';
 import * as St from './story.js';
-import { icon, face, map } from './art.js';
+import { CITIES, STAGES, STAGE_RANK, RANKS } from './empire.js';
+import { icon, face, map, cityArt } from './art.js';
 import * as store from './store.js';
 import { play, setSound } from './sound.js';
 import * as X from './extras.js';
@@ -8,7 +9,7 @@ import * as P from './play.js';
 
 const $ = s => document.querySelector(s), app = $('#app'), hud = $('#hud'), panel = $('#panel'), dock = $('#dock'), screen_ = $('#screen'), goal = $('#goal');
 const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
-let prof = store.profile(), S = null, tab = 'today', shut = false, world = null, sure = null, news = true, toastT = 0, back = null, free = { level: 'fair', cash: 10e6, founder: 'hustler', year: null, years: [] }, using = null, skipping = false, allGoals = false;
+let prof = store.profile(), S = null, tab = 'today', shut = false, world = null, sure = null, news = true, toastT = 0, back = null, free = { level: 'fair', cash: 10e6, founder: 'hustler', year: null, years: [] }, using = null, going = null, skipping = false, allGoals = false;
 setSound(prof.sound);
 
 // ---------- words ----------
@@ -52,13 +53,14 @@ function hint() {
   return 'Pick an idea and run interviews or a paid pilot before you build anything.';
 }
 function drawGoal() {
-  const g = St.goalState(S), h = hint(), f = (x, m) => m ? money(x) : x;
+  const g = St.goalState(S).map(x => S.mode !== 'story' && x.money ? { ...x, t: `Net worth of ${money(x.want)}` } : x), h = hint(), f = (x, m) => m ? money(x) : x;
+  const next = S.mode !== 'story' && RANKS[S.rank + 1]; if (!g.length) { goal.innerHTML = `<div class="goals"><b>${RANKS[S.rank].name}</b>. Nobody is above you.</div>`; return; }
   const left = g.filter(x => !x.done), tight = innerWidth < 900 && !allGoals && g.length > 1, list = tight ? left.slice(0, 1) : g;
-  goal.innerHTML = (S.over ? '' : `<button class="goals" data-do="goals" aria-expanded="${!tight}" aria-label="Goals, ${g.length - left.length} of ${g.length} done">${tight ? `<div><b>${g.length - left.length}/${g.length}</b><span>${left[0] ? left[0].t : 'All goals met'}</span><span>${left[0] && left[0].want !== 1 ? f(left[0].have, left[0].money) : ''}</span></div>` : list.map(x => `<div class="${x.done ? 'done' : ''}">${icon(x.done ? 'tick' : 'star')}<span>${x.t}</span><span>${x.done ? 'Done' : x.want === 1 ? '' : `${f(x.have, x.money)}`}</span></div>`).join('')}</button>`) + (h ? `<div class="hint">${face('orch')}<span>${h}</span></div>` : '');
+  goal.innerHTML = (S.over ? '' : `<button class="goals" data-do="goals" aria-expanded="${!tight}" aria-label="Goals, ${g.length - left.length} of ${g.length} done">${tight ? `<div><b>${g.length - left.length}/${g.length}</b><span>${next ? `<b>${next.name}:</b> ` : ''}${left[0] ? left[0].t : next ? 'ready. End the month' : 'All goals met'}</span><span>${left[0] && left[0].want !== 1 ? f(left[0].have, left[0].money) : ''}</span></div>` : (next ? `<b>Next rank: ${next.name}</b>` : '') + list.map(x => `<div class="${x.done ? 'done' : ''}">${icon(x.done ? 'tick' : 'star')}<span>${x.t}</span><span>${x.done ? 'Done' : x.want === 1 ? '' : `${f(x.have, x.money)}`}</span></div>`).join('')}</button>`) + (h ? `<div class="hint">${face('orch')}<span>${h}</span></div>` : '');
 }
 
 // ---------- pages ----------
-const TABS = { today: ['Today', 'sun'], ideas: ['Ideas', 'idea'], products: ['Products', 'box'], team: ['Team', 'team'], tower: ['Tower', 'tower'], money: ['Money', 'money'] };
+const TABS = { today: ['Today', 'sun'], ideas: ['Ideas', 'idea'], products: ['Products', 'box'], team: ['Team', 'team'], tower: ['Tower', 'tower'], empire: ['Empire', 'map'], money: ['Money', 'money'] };
 const newsCard = () => { const r = S.report; if (!r) return ''; return `<div class="news"><h4><span>Month ${r.m} closed</span><span class="num ${tone(r.net)}">${plus(r.net)}</span></h4>${r.news.length ? `<ul>${r.news.map(n => `<li class="${n.tone}">${n.t}${n.id && E.byId(S, n.id) ? ` <button data-do="tab:${S.ideas.some(i => i.id === n.id) ? 'ideas' : 'products'}">Open</button>` : ''}</li>`).join('')}</ul>` : '<span>A quiet month.</span>'}</div>`; };
 const meter = i => { const [lo, hi] = E.range(i), pos = E.WORTH; return `<div class="meter ${i.sd < 13 ? 'sure' : ''}" role="img" aria-label="Demand somewhere from ${lo} to ${hi} out of 100. Worth building from about ${pos}."><b style="left:${lo}%;width:${Math.max(3, hi - lo)}%"></b><i style="left:${pos}%" data-l="Worth building from here"></i></div>`; };
 
@@ -77,6 +79,7 @@ const PAGES = {
     if (E.live(S).some(v => !E.ventureTeam(S, v).some(a => a.role === 'sell'))) jobs.push(['A product has no seller', 'It will barely grow', S.agents.length < E.desks(S) ? 'team' : 'products']);
     for (const v of E.live(S).filter(v => v.bad >= 3)) jobs.push([`${nm(v)} keeps losing money`, 'Fix it or close it', 'products']);
     if (E.live(S).some(v => !v.reg.af && !E.expandBlock(S, v, 'af'))) jobs.push(['A product is ready to travel', 'Look at the map', 'map']);
+    if (S.mode === 'free') { const best = Math.max(...Object.keys(CITIES).filter(k => !E.cityLocked(S, k)).map(k => CITIES[k].stage)); if (best > CITIES[S.hq].stage && Object.keys(CITIES).some(k => CITIES[k].stage === best && S.cash > E.movePrice(S, k))) jobs.unshift(['You can move your headquarters', 'Bigger cities bring bigger ideas', 'empire']); }
     return `<header><h2>Today</h2><span class="soft small">Trust ${Math.round(S.trust)}, dollar ₦${Math.round(S.fx)}</span></header>${newsCard()}
     ${jobs.length ? `<div class="card">${jobs.slice(0, 4).map(([t, d, k]) => `<button class="job" data-do="tab:${k}"><span><b>${t}</b><small>${d}</small></span><span aria-hidden="true">›</span></button>`).join('')}</div>` : S.month > 1 ? '<div class="card"><p>Nothing is waiting for you. Skip ahead until something happens.</p></div>' : ''}
     ${S.missions.length ? `<h3>Missions</h3><div class="card">${S.missions.map(m => { const M = X.MISSIONS[m.k], at = Math.max(0, Math.min(M.n, M.at(S, m))); return `<div class="mission"><b>${X.missionText(S, m)}</b><span class="soft small">${M.n > 1 ? `${at} of ${M.n}. ` : ''}${m.left} month${m.left === 1 ? '' : 's'} left</span><div class="bar"><b style="width:${100 * at / M.n}%"></b></div></div>`; }).join('')}<p class="small soft">Each one lets you pick a favour card.</p></div>` : ''}
@@ -118,11 +121,22 @@ const PAGES = {
         : `<div class="row">${b('hire:' + a.id, 'Hire', { c: 'main', s: 'First month up front', off: S.cash < c || S.agents.length >= d })}</div>`}</article>`; };
     return `<header><h2>Team</h2><span class="soft small">${S.agents.length} of ${d} desks used</span></header>${S.agents.map(a => row(a, 1)).join('')}<h3>For hire this month</h3>${S.agents.length >= d ? '<p class="small bad" style="margin-bottom:8px">Every desk is taken. Add a floor to hire more.</p>' : ''}${S.pool.map(a => row(a)).join('')}`;
   },
+  empire() {
+    const r = S.rank, next = RANKS[r + 1], here = CITIES[S.hq], rich = E.richList(S), at = rich.findIndex(x => x.you), n = 1 + S.offices.length;
+    const needs = E.rankNeeds(S).map(x => `<div class="need"><span>${icon(x.have >= x.want ? 'tick' : 'star', x.have >= x.want ? 'on' : '')}${x.t}</span><b class="num">${x.money ? `${money(x.have)} of ${money(x.want)}` : `${x.have} of ${x.want}`}</b><div class="bar"><b style="width:${100 * Math.min(1, x.have / x.want)}%"></b></div></div>`).join('');
+    const card = k => { const c = CITIES[k], no = E.cityLocked(S, k), hq = S.hq === k, br = S.offices.includes(k); return `<button class="place ${hq ? 'hq' : br ? 'br' : ''}" data-do="city:${k}" ${no ? 'data-dim="1"' : ''}>${cityArt(k)}<span class="flag">${hq ? 'Headquarters' : br ? 'Branch' : no ? icon('lock') : money(c.cost)}</span><b>${c.short}</b><small>${c.does}</small></button>`; };
+    return seg('empire') + `<div class="rank"><div class="rk"><span>Rank ${r + 1} of ${RANKS.length}</span><h2>${RANKS[r].name}</h2></div><div class="steps" role="img" aria-label="Rank ${r + 1} of ${RANKS.length}">${RANKS.map((_, i) => `<i class="${i < r ? 'past' : i === r ? 'now' : ''}"></i>`).join('')}</div>${next ? `<p><b>To become ${next.name}</b></p>${needs}<p class="small opens">Opens: ${next.opens.join('. ')}.</p>` : '<p>You have reached the top. Everything is open.</p>'}</div>
+    <div class="card facts" style="margin-top:0"><div><b>${money(E.value(S))}</b>net worth</div><div><b>${E.paying(S)}</b>businesses in profit</div><div><b>${n}</b>${n > 1 ? 'cities' : 'city'}</div></div>
+    <h3>Where you run it from</h3><p class="soft small" style="margin-bottom:8px">Your headquarters is in ${here.name}. Bigger cities bring bigger ideas and higher rents. A branch gives half of a city\u2019s gift and ${E.BRANCH_DESKS} desks.</p>
+    ${STAGES.slice(1).map((t, i) => { const s = i + 1, lock = r < STAGE_RANK[s]; return `<h4 class="stage">${t}${lock ? `<span>${icon('lock')}Opens at ${RANKS[STAGE_RANK[s]].name}</span>` : ''}</h4><div class="places">${Object.keys(CITIES).filter(k => CITIES[k].stage === s || (s === 1 && k === 'yaba')).map(card).join('')}</div>`; }).join('')}
+    <h3>The rich list</h3><div class="card rich">${rich.map((x, i) => i < at - 3 || i > at + 2 ? '' : `<div class="${x.you ? 'me' : ''}"><b>${i + 1}</b><span>${x.name}<small>${x.trade}</small></span><b class="num">${money(x.worth)}</b></div>`).join('')}</div>
+    <div class="row">${b('tab:map', 'Where your products sell')}</div>`;
+  },
   tower() {
-    const mine = S.floors.map(f => `<div class="line"><b>${E.FLOORS[f].name}</b><span class="num soft small">${money(E.FLOORS[f].rent)} a month</span><span class="soft small">${E.FLOORS[f].does}</span></div>`).join('');
-    const buy = Object.entries(E.FLOORS).filter(([k]) => !E.has(S, k) && !((k === 'africa' || k === 'global') && S.tier < 4)).map(([k, f]) => `<article class="card"><h4>${f.name}</h4><p class="soft">${f.does}</p><div class="tags"><span>${f.desks} desk${f.desks === 1 ? '' : 's'}</span><span>${money(f.rent)} a month</span></div><div class="row">${b('floor:' + k, 'Add this floor', { c: 'main', s: money(f.cost), off: S.cash < f.cost || (k === 'global' && !E.has(S, 'africa')) })}</div></article>`).join('');
-    const lm = S.mode === 'free' ? `<h3>Landmarks</h3><p class="soft small" style="margin-bottom:8px">What the city will remember you for. One at a time.</p>` + Object.entries(E.LANDMARKS).map(([k, l]) => { const done = S.built.includes(k), on = S.project?.k === k; return `<article class="card"><h4>${l.name}</h4><p class="soft">${l.does}</p><div class="row">${done ? `<b class="good">Built</b>` : on ? `<b>${S.project.left} months to go</b>` : b('mark:' + k, 'Begin', { c: 'main', s: `${money(l.cost)}, ${l.months} months`, off: S.cash < l.cost || !!S.project })}</div></article>`; }).join('') : '';
-    return `<header><h2>Your tower</h2><span class="soft small">${S.floors.length} floor${S.floors.length > 1 ? 's' : ''}</span></header><div class="card">${mine}</div><h3>Add a floor</h3>${buy || '<p class="soft">Every floor is built.</p>'}${lm}`;
+    const mine = S.floors.map(f => `<div class="line"><b>${E.FLOORS[f].name}</b><span class="num soft small">${money(rentOf(f))} a month</span><span class="soft small">${E.FLOORS[f].does}</span></div>`).join('');
+    const buy = Object.entries(E.FLOORS).filter(([k]) => !E.has(S, k) && !((k === 'africa' || k === 'global') && S.tier < 4)).map(([k, f]) => `<article class="card"><h4>${f.name}</h4><p class="soft">${f.does}</p><div class="tags"><span>${f.desks} desk${f.desks === 1 ? '' : 's'}</span><span>${money(rentOf(k))} a month</span></div><div class="row">${b('floor:' + k, 'Add this floor', { c: 'main', s: E.rankFor(S, k) || money(f.cost), off: S.cash < f.cost || !!E.rankFor(S, k) || (k === 'global' && !E.has(S, 'africa')) })}</div></article>`).join('');
+    const lm = S.mode === 'free' ? `<h3>Landmarks</h3>${E.rankFor(S, 'mark') ? `<p class="small bad" style="margin-bottom:4px">${E.rankFor(S, 'mark')}.</p>` : ''}<p class="soft small" style="margin-bottom:8px">What the city will remember you for. One at a time.</p>` + Object.entries(E.LANDMARKS).map(([k, l]) => { const done = S.built.includes(k), on = S.project?.k === k; return `<article class="card"><h4>${l.name}</h4><p class="soft">${l.does}</p><div class="row">${done ? `<b class="good">Built</b>` : on ? `<b>${S.project.left} months to go</b>` : b('mark:' + k, 'Begin', { c: 'main', s: `${money(l.cost)}, ${l.months} months`, off: S.cash < l.cost || !!S.project || !!E.rankFor(S, 'mark') })}</div></article>`; }).join('') : '';
+    return seg('tower') + `<header><h2>Your tower</h2><span class="soft small">${S.floors.length} floor${S.floors.length > 1 ? 's' : ''}</span></header><div class="card">${mine}</div><h3>Add a floor</h3>${buy || '<p class="soft">Every floor is built.</p>'}${lm}`;
   },
   map() {
     const L = E.live(S), af = L.filter(v => v.reg.af && !v.reg.af.setup), reach = af.length ? Math.min(1, .12 + af.reduce((n, v) => n + E.regionRevenue(S, v, 'af'), 0) / 4e7) : 0, gl = L.some(v => v.reg.gl && !v.reg.gl.setup), fr = E.freeResearchers(S);
@@ -135,7 +149,7 @@ const PAGES = {
     return `<header><h2>Where you sell</h2></header>${map(reach, gl)}<p class="small soft" style="margin:8px 0 12px">What works in Lagos may not travel. Sales abroad also protect you when the naira falls.</p>${cards || '<div class="card">Launch a product in Nigeria first.</div>'}`;
   },
   money() {
-    const c = E.costs(S), n = E.net(S), parts = [['Agents', c.agents], ['Products', c.products], ['Rent', c.rent], ['Fuel and power', c.fuel], ['Loan interest', c.interest], ['Your pay', c.pay]].filter(p => p[1] > 0), lim = E.creditLimit(S), usd = S.usd * S.fx;
+    const c = E.costs(S), n = E.net(S), parts = [['Agents', c.agents], ['Products', c.products], ['Rent', c.rent], ['Fuel and power', c.fuel], ['Branch offices', c.offices], ['Loan interest', c.interest], ['Your pay', c.pay]].filter(p => p[1] > 0), lim = E.creditLimit(S), usd = S.usd * S.fx;
     const step = Math.max(5e5, Math.round(Math.max(S.cash, 0) * .25 / 5e5) * 5e5), h = S.hist.slice(-24);
     const mx = Math.max(...h.map(x => x.cash), 1), mn = Math.min(0, ...h.map(x => x.cash)), X = i => h.length < 2 ? 0 : i * 400 / (h.length - 1), Y = v => 112 - 104 * (v - mn) / (mx - mn);
     const inv = (t, note, val, act) => `<div class="line"><b>${t}</b><b class="num">${money(val)}</b><span class="soft small">${note}</span><span></span></div><div class="row" style="margin:0 0 10px">${b(act + ':in:' + step, 'Put in ' + money(step), { off: S.cash < step })}${b(act + ':out:1e15', 'Take it all out', { off: val < 1 })}</div>`;
@@ -150,19 +164,21 @@ const PAGES = {
 };
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 
+const rentOf = f => E.FLOORS[f].rent * (E.empire(S) ? CITIES[S.hq].rent : 1);
+const seg = on => E.empire(S) ? `<div class="seg two" role="group" aria-label="Empire or tower"><button data-do="tab:empire" aria-pressed="${on === 'empire'}">Empire</button><button data-do="tab:tower" aria-pressed="${on === 'tower'}">Floors and landmarks</button></div>` : '';
 function draw(top) {
   if (!S) return; const y = panel.scrollTop, f = document.activeElement?.dataset?.do;
   drawHud(); drawGoal();
   panel.innerHTML = PAGES[tab](); panel.classList.toggle('shut', shut); panel.scrollTop = top ? 0 : y;
   const dot = { ideas: S.ideas.some(i => i.left <= 1 && i.mu > 50), team: E.live(S).length && !S.agents.some(a => a.role === 'sell') && S.agents.length < E.desks(S), products: E.live(S).some(v => v.bad >= 3), today: S.ideas.some(i => i.eyed) };
   if (S.ideas.some(i => i.eyed)) dot.ideas = true;
-  dock.innerHTML = `<div class="end"><button class="go" data-do="end">End month ${S.month}</button><button class="ff" data-do="ahead" aria-label="Skip ahead until something happens">Skip ahead</button></div>` + Object.entries(TABS).map(([k, [t, i]]) => `<button data-do="tab:${k}" aria-current="${(tab === k || (tab === 'map' && k === 'products')) && !shut}">${icon(i)}${t}${dot[k] ? '<i aria-label="needs attention"></i>' : ''}</button>`).join('');
+  dock.innerHTML = `<div class="end"><button class="go" data-do="end">End month ${S.month}</button><button class="ff" data-do="ahead" aria-label="Skip ahead until something happens">Skip ahead</button></div>` + Object.entries(TABS).filter(([k]) => k !== (E.empire(S) ? 'tower' : 'empire')).map(([k, [t, i]]) => `<button data-do="tab:${k}" aria-current="${(tab === k || (tab === 'map' && k === 'products') || (tab === 'tower' && k === 'empire')) && !shut}">${icon(i)}${t}${dot[k] ? '<i aria-label="needs attention"></i>' : ''}</button>`).join('');
   if (f) document.querySelector(`[data-do="${CSS.escape(f)}"]`)?.focus({ preventScroll: true });
   showWorld();
 }
 function showWorld() {
   const s = S || demo; const [a, c] = SKY[(s.month - 1) % 4]; $('#stage').style.setProperty('--sky1', a); $('#stage').style.setProperty('--sky2', c);
-  if (world) world.update(s, f => E.FLOORS[f].desks);
+  if (world) world.update(s, f => E.FLOORS[f].desks, S && E.empire(s) ? CITIES[s.hq].short.toUpperCase() : '');
   else $('#plain').innerHTML = [...s.floors].reverse().map(f => `<i>${E.FLOORS[f].name}</i>`).join('');
 }
 const SKY = [['#5cc3c9', '#d8f1e4'], ['#2f93b5', '#bfe8ee'], ['#e8664f', '#ffd9a0'], ['#10363f', '#3b7b7d']];
@@ -177,10 +193,10 @@ function titleScreen() {
   S = null; view('title'); showWorld(); const s = fetchGame('story'), f = fetchGame('free'), dd = prof.daily[today()], d0 = fetchGame('daily'), dg = d0 && !d0.over && d0.daily === today(), n = Math.min(7, Object.keys(prof.done).length);
   const live = s && !s.over;
   show(`<div class="title"><div><h1>Venture<br>Tower</h1><p class="say">One floor in Lagos. The whole world to win.</p></div><div class="menu">
-  <button class="go" data-do="${live ? 'resume:story' : 'chapters'}">${live ? 'Continue the story' : n ? 'Story' : 'Start the story'}<small>${live ? `${St.CHAPTERS[s.ch].name}, month ${s.month}` : `Eight chapters, each harder than the last`}</small></button>
-  ${f && !f.over ? b('resume:free', 'Continue free play', { s: `Month ${f.month}, ${money(f.cash)}` }) : b('freeset', 'Free play', { s: 'Your rules, no deadline' })}
+  ${f && !f.over ? `<button class="go" data-do="resume:free">Continue your empire<small>${RANKS[f.rank].name}, ${CITIES[f.hq].short}. Net worth ${money(E.value(f))}</small></button>` : '<button class="go" data-do="freeset">Build an empire<small>Rise from Hustler to Legend, city by city</small></button>'}
+  <button class="btn" data-do="${live ? 'resume:story' : 'chapters'}">${live ? 'Continue the story' : n ? 'Story' : 'Start the story'}<small>${live ? `${St.CHAPTERS[s.ch].name}, month ${s.month}` : `Eight chapters, each harder than the last`}</small></button>
   <div class="two">${b(dg ? 'resume:daily' : 'daily', dg ? 'Continue today\u2019s challenge' : 'Today\u2019s challenge', { s: dd ? `Best ${money(dd)}` : '18 months, one score' })}${b('trophies', 'Trophies', { s: `${Object.keys(prof.trophies).length} of ${Object.keys(X.TROPHIES).length}` })}</div>
-  <div class="two">${live ? b('chapters', 'Chapters') : b('how', 'How to play')}${f && !f.over ? b('freeset', 'New free game') : b('menu', 'Settings')}</div>${live || (f && !f.over) ? `<div class="links">${live ? '<button data-do="how">How to play</button>' : ''}${f && !f.over ? '<button data-do="menu">Settings</button>' : ''}</div>` : ''}</div></div>`);
+  <div class="two">${live ? b('chapters', 'Chapters') : b('how', 'How to play')}${f && !f.over ? b('freeset', 'New empire') : b('menu', 'Settings')}</div>${live || (f && !f.over) ? `<div class="links">${live ? '<button data-do="how">How to play</button>' : ''}${f && !f.over ? '<button data-do="menu">Settings</button>' : ''}</div>` : ''}</div></div>`);
 }
 function chapters() {
   view('title'); const open = Object.keys(prof.done).length;
@@ -203,7 +219,7 @@ function brief(n) {
 }
 function trophyPage() {
   view('title'); const n = Object.keys(prof.trophies).length;
-  show(`<div class="full"><div class="head" style="display:flex;justify-content:space-between;gap:12px"><h2>Trophies</h2><button class="x" data-do="title" aria-label="Back">✕</button></div><p class="soft" style="margin:6px 0 12px">${n} of ${Object.keys(X.TROPHIES).length}. Trophies open new founders for free play.</p><div class="pick">${Object.entries(X.TROPHIES).map(([k, t]) => `<div class="troph ${prof.trophies[k] ? 'got' : ''}">${icon(prof.trophies[k] ? 'star' : 'lock')}<b>${t[0]}</b><small>${t[1]}</small></div>`).join('')}</div></div>`);
+  show(`<div class="full"><div class="head" style="display:flex;justify-content:space-between;gap:12px"><h2>Trophies</h2><button class="x" data-do="title" aria-label="Back">✕</button></div><p class="soft" style="margin:6px 0 12px">${n} of ${Object.keys(X.TROPHIES).length}. Trophies open new founders for your empire.</p><div class="pick">${Object.entries(X.TROPHIES).map(([k, t]) => `<div class="troph ${prof.trophies[k] ? 'got' : ''}">${icon(prof.trophies[k] ? 'star' : 'lock')}<b>${t[0]}</b><small>${t[1]}</small></div>`).join('')}</div></div>`);
 }
 function daily() {
   const d = today(), r = { r: d }, fk = Object.keys(X.FOUNDERS), yk = Object.keys(X.SEASONS); for (let i = 0; i < 5; i++) E.rnd(r);
@@ -216,12 +232,12 @@ function begin2(f, year, level, cash, seed) {
 }
 function freeSet() {
   view('title'); if (!free.years.length) { const k = Object.keys(X.SEASONS); while (free.years.length < 3) { const x = k[Math.floor(Math.random() * k.length)]; if (!free.years.includes(x)) free.years.push(x); } free.year = free.years[0]; } const got = Object.keys(prof.trophies).length; const cash = [[5e6, 'Tight', 'Little room for mistakes'], [10e6, 'Standard', 'About a year to find your feet'], [25e6, 'Well backed', 'Try bigger bets early']];
-  show(`<div class="full"><div class="head" style="display:flex;justify-content:space-between;gap:12px"><h2>Free play</h2><button class="x" data-do="title" aria-label="Back">✕</button></div><p class="soft" style="margin-top:6px">No story and no deadline. Grow from Nigeria to Africa to the world, then keep building.</p>
+  show(`<div class="full"><div class="head" style="display:flex;justify-content:space-between;gap:12px"><h2>Build an empire</h2><button class="x" data-do="title" aria-label="Back">✕</button></div><p class="soft" style="margin-top:6px">No deadline. Raise your net worth and your number of businesses to climb eight ranks. Each one opens something new: other cities to run the business from, new markets, landmarks.</p>
   <h3 style="margin-top:20px">How hard</h3><div class="pick">${Object.entries(E.LEVELS).map(([k, l]) => `<button data-do="fl:${k}" aria-pressed="${free.level === k}"><b>${l.name}</b><small>${l.note}</small></button>`).join('')}</div>
   <h3 style="margin-top:20px">Who are you?</h3><div class="pick">${Object.entries(X.FOUNDERS).map(([k, f]) => `<button data-do="ff:${k}" aria-pressed="${free.founder === k}" ${f.need > got ? 'disabled' : ''}><b>${f.name}</b><small>${f.need > got ? `Opens at ${f.need} trophies` : f.note}</small></button>`).join('')}</div>
   <h3 style="margin-top:20px">What kind of year?</h3><div class="pick">${free.years.map(k => `<button data-do="fy:${k}" aria-pressed="${free.year === k}"><b>${X.SEASONS[k].name}</b><small>${X.SEASONS[k].note}</small></button>`).join('')}</div>
   <h3 style="margin-top:20px">Starting cash</h3><div class="pick">${cash.map(([n, t, d]) => `<button data-do="fc:${n}" aria-pressed="${free.cash === n}"><b>${money(n)}</b><small>${t}. ${d}.</small></button>`).join('')}</div>
-  <div class="row" style="margin-top:22px"><button class="btn go" style="min-height:58px;font-size:19px" data-do="freestart">Open the doors</button></div>${store.load('free') && !store.load('free').over ? '<p class="small bad" style="margin-top:8px">This replaces your current free game.</p>' : ''}</div>`);
+  <div class="row" style="margin-top:22px"><button class="btn go" style="min-height:58px;font-size:19px" data-do="freestart">Open the doors</button></div>${store.load('free') && !store.load('free').over ? '<p class="small bad" style="margin-top:8px">This replaces the empire you have now.</p>' : ''}</div>`);
 }
 function eventScreen() {
   const e = E.eventOf(S), x = E.eventCtx(S), t = typeof e.title === 'function' ? e.title(S, x) : e.title; play('event');
@@ -241,14 +257,14 @@ function report() {
   const score = Math.max(0, E.value(S)) + S.purse;
   if (S.daily) { give('daily'); if (!prof.daily[S.daily] || prof.daily[S.daily] < score) prof.daily[S.daily] = score; prof.daily = Object.fromEntries(Object.entries(prof.daily).slice(-30)); keepProf(); }
   play(won || S.daily ? 'win' : 'bad'); if (won) world?.party();
-  show(`<div class="full"><p class="soft">${story ? `Chapter ${S.ch + 1}: ${c.name}` : S.daily ? 'Today\u2019s challenge' : `Free play, ${E.LEVELS[S.level].name.toLowerCase()}. ${X.SEASONS[S.year]?.name || ''}`}</p><h2>${won ? (S.ch === 7 ? 'The whole world, from Yaba' : 'Chapter complete') : why}</h2>${won ? `<div style="margin-top:8px">${starRow(stars)}</div><p class="small soft">One star for finishing, one for sound decisions (75 or more), one for finishing two months early.</p>` : `<p style="margin-top:8px">${S.over.why === 'time' ? 'You were still standing, just not there yet. ' : ''}You lasted ${S.month - 1} months. Here is what your decisions looked like, whatever luck did with them.</p>`}
+  show(`<div class="full"><p class="soft">${story ? `Chapter ${S.ch + 1}: ${c.name}` : S.daily ? 'Today\u2019s challenge' : `${RANKS[S.rank].name}, ${CITIES[S.hq].short}. ${E.LEVELS[S.level].name.toLowerCase()}. ${X.SEASONS[S.year]?.name || ''}`}</p><h2>${won ? (S.ch === 7 ? 'The whole world, from Yaba' : 'Chapter complete') : why}</h2>${won ? `<div style="margin-top:8px">${starRow(stars)}</div><p class="small soft">One star for finishing, one for sound decisions (75 or more), one for finishing two months early.</p>` : `<p style="margin-top:8px">${S.over.why === 'time' ? 'You were still standing, just not there yet. ' : ''}You lasted ${S.month - 1} months. Here is what your decisions looked like, whatever luck did with them.</p>`}
   ${S.daily ? `<div class="card"><b style="font-size:22px">Your score is ${money(score)}</b><p>Your best today is ${money(prof.daily[S.daily])}. Everyone who plays today gets the same ideas and the same founder, so you can compare.</p><div class="row">${b('sharescore', 'Copy my result')}</div></div>` : ''}
   <div class="score"><b>${d.total}</b><span><strong>Decision score</strong><br>Judged on what you knew at the time, not on how it turned out.</span></div>
   <div class="card">${Object.entries(E.TRAITS_JUDGED).map(([k, t]) => `<div class="trait"><b>${t.name}</b><div class="bar"><b style="width:${d.by[k] ?? 0}%"></b></div><b class="num">${d.by[k] ?? '–'}</b><small>${d.by[k] === null ? 'It never came up.' : t.ask}</small></div>`).join('')}</div>
   ${bad.length || low ? `<h3 style="margin-top:20px">Decisions that cost you</h3><div class="card">${low ? `<div class="line"><span>You ended ${low} month${low > 1 ? 's' : ''} with less than three months of cash.</span><span></span></div>` : ''}${bad.map(x => `<div class="line"><span>${esc(x.text)}</span><span class="soft small">Month ${x.m}</span></div>`).join('')}</div>` : ''}
   ${good.length ? `<h3 style="margin-top:20px">Decisions worth repeating</h3><div class="card">${good.map(x => `<div class="line"><span>${esc(x.text)}</span><span class="soft small">Month ${x.m}</span></div>`).join('')}</div>` : ''}
   ${story ? '' : `<div class="card"><div class="facts"><div><b>${money(S.purse)}</b>you paid yourself</div><div><b>${money(Math.max(0, E.value(S)))}</b>your share at the end</div><div><b>${money(prof.best)}</b>your best ever</div></div></div>`}${perks}
-  <div class="row" style="margin-top:20px">${story ? (won ? (S.ch < 7 ? `<button class="btn go" data-do="chapter:${S.ch + 1}">Next chapter</button>` : `<button class="btn go" data-do="freeset">Play on in free play</button>`) + b('chapter:' + S.ch, 'Play it again') : `<button class="btn go" data-do="chapter:${S.ch}">Try again</button>`) : S.daily ? '<button class="btn go" data-do="daily">Try today again</button>' : '<button class="btn go" data-do="freeset">Start another</button>'}${b('title', 'Main menu')}</div></div>`);
+  <div class="row" style="margin-top:20px">${story ? (won ? (S.ch < 7 ? `<button class="btn go" data-do="chapter:${S.ch + 1}">Next chapter</button>` : `<button class="btn go" data-do="freeset">Build an empire</button>`) + b('chapter:' + S.ch, 'Play it again') : `<button class="btn go" data-do="chapter:${S.ch}">Try again</button>`) : S.daily ? '<button class="btn go" data-do="daily">Try today again</button>' : '<button class="btn go" data-do="freeset">Start another</button>'}${b('title', 'Main menu')}</div></div>`);
 }
 const paint = (h, shade) => { show(h, shade); drawHud(); showWorld(); };
 // Anything waiting to be played or picked, in order. Returns false when nothing is.
@@ -256,13 +272,26 @@ function waiting() {
   if (S.over) return false;
   if (S.pending[0]) { (S.pending[0].t === 'launch' ? P.launch : P.lights)(S, paint, after); return true; }
   if (S.deal) { P.deal(S, paint, after, money); return true; }
+  if (S.up) { rankScreen(); return true; }
   if (S.draft) { draftScreen(); return true; }
   if (S.event) { eventScreen(); return true; }
   return false;
 }
+function rankScreen() {
+  const r = RANKS[S.up], next = RANKS[S.up + 1], at = E.richList(S).findIndex(x => x.you) + 1; play('win'); world?.party();
+  show(`<div class="sheet rankup"><p>You have a new rank</p><h2>${r.name}</h2><div class="steps">${RANKS.map((_, i) => `<i class="${i < S.up ? 'past' : i === S.up ? 'now' : ''}"></i>`).join('')}</div><p>Net worth ${money(E.value(S))}. Number ${at} on the rich list.</p><div class="card"><b>Now open</b><ul>${r.opens.map(o => `<li>${o}</li>`).join('')}</ul></div>${next ? `<p class="small">Next: ${next.name}, at a net worth of ${money(next.worth)}.</p>` : ''}<div class="row"><button class="btn go" data-do="rankok" autofocus>Choose a gift</button></div></div>`, 1);
+}
+function cityScreen(k) {
+  going = k; const c = CITIES[k], no = E.cityLocked(S, k), hq = S.hq === k, br = S.offices.includes(k), old = CITIES[S.hq], mp = E.movePrice(S, k), op = E.officePrice(k), rent = c => S.floors.reduce((n, f) => n + E.FLOORS[f].rent, 0) * S.mod.cost * c.rent, back = E.officeSale(k), sell = old.home ? 0 : old.cost * .6;
+  const facts = `<div class="card facts"><div><b>${money(rent(c))}</b>rent a month</div><div><b>×${c.size}</b>size of new ideas</div><div><b>${money(E.officeKeep(k) * S.mod.cost)}</b>a branch costs a month</div></div>`;
+  const act = hq ? '<p><b>This is your headquarters.</b></p>' : no ? `<p><b>${no}.</b></p>` : `<button class="opt" data-do="move:1" ${S.cash < mp || S.flags.moved === S.month ? 'disabled' : ''}><b><span>Move here, keep ${old.short} as a branch</span><span class="num">${money(mp)}</span></b><small>Everyone and every floor comes along. Work slows for one month. ${old.short} then costs ${money(E.officeKeep(S.hq) * S.mod.cost)} a month.</small></button>
+    <button class="opt" data-do="move:0" ${S.cash < mp || S.flags.moved === S.month ? 'disabled' : ''}><b><span>Move here, ${old.home ? 'hand back the keys to' : 'sell'} ${old.short}</span><span class="num">${money(mp - sell)}</span></b><small>${sell ? `You need ${money(mp)} first, then the sale brings back ${money(sell)}.` : 'Mama Tola gets her roof back. You get nothing for it.'} You lose its half gift and the city.</small></button>
+    ${br ? `<button class="opt" data-do="selloffice" ${S.agents.length > E.desks(S) - E.BRANCH_DESKS ? 'disabled' : ''}><b><span>Close this branch</span><span class="num">+${money(back)}</span></b><small>${S.agents.length > E.desks(S) - E.BRANCH_DESKS ? 'Your agents need those desks.' : 'You lose half its gift, its desks and the city.'}</small></button>` : `<button class="opt" data-do="openoffice" ${S.cash < op || !S.rank ? 'disabled' : ''}><b><span>Open a branch here</span><span class="num">${money(op)}</span></b><small>${S.rank ? `Half the gift and ${E.BRANCH_DESKS} more desks. Your headquarters stays in ${old.short}.` : `Opens when you are ${RANKS[1].name}.`}</small></button>`}`;
+  show(`<div class="sheet"><div class="cityhd">${cityArt(k)}</div><div class="head"><div><h2>${c.name}</h2><p class="soft">${c.say}</p></div><button class="x" data-do="closeor" aria-label="Close">✕</button></div><p><b>${c.does}.</b></p>${facts}${act}<p class="small soft" style="margin-top:10px">You have ${money(S.cash)}.</p></div>`, 1);
+}
 function draftScreen() {
   const d = S.draft; play('win');
-  show(`<div class="sheet"><p class="soft">Mission complete</p><h2>${d.m ? X.missionText(S, d.m) : 'A favour is owed'}</h2><p style="margin:8px 0 12px">Pick one card to keep. ${S.hand.length >= X.HAND || S.hand.length > 3 ? '<b class="bad">Your hand is full, so you can only take the money.</b>' : ''}</p><div class="hand">${d.o.map(k => cardHtml(k, 'take:' + k)).join('')}</div><div class="row">${b('take:', `Take ${money(Math.max(4e5, E.unit(S) * .6))} instead`)}</div></div>`, 1);
+  show(`<div class="sheet"><p class="soft">${d.m ? 'Mission complete' : 'A gift for your new rank'}</p><h2>${d.m ? X.missionText(S, d.m) : `Congratulations, ${RANKS[S.rank].name}`}</h2><p style="margin:8px 0 12px">Pick one card to keep. ${S.hand.length >= X.HAND || S.hand.length > 3 ? '<b class="bad">Your hand is full, so you can only take the money.</b>' : ''}</p><div class="hand">${d.o.map(k => cardHtml(k, 'take:' + k)).join('')}</div><div class="row">${b('take:', `Take ${money(Math.max(4e5, E.unit(S) * .6))} instead`)}</div></div>`, 1);
 }
 function useCard(k) {
   const t = X.targets(S, k), c = X.CARDS[k]; if (!t) return said(E.playCard(S, k)) && (play('win'), world?.party(), toast(`${c.name} played`));
@@ -270,14 +299,14 @@ function useCard(k) {
 }
 function trophies() {
   if (!S) return; const won = Object.entries(X.TROPHIES).filter(([k, t]) => !prof.trophies[k] && t[2]?.(S)); for (const [k] of won) prof.trophies[k] = 1;
-  if (won.length) { const n = Object.keys(prof.trophies).length, f = Object.values(X.FOUNDERS).find(f => f.need && f.need <= n && f.need > n - won.length); keepProf(); toast(`Trophy: ${won.map(([, t]) => t[0]).join(', ')}${f ? `. New founder: ${f.name}` : ''}`); play('win'); }
+  if (won.length) { const n = Object.keys(prof.trophies).length, f = Object.values(X.FOUNDERS).find(f => f.need && f.need <= n && f.need > n - won.length); keepProf(); toast(`Trophy: ${won.slice(0, 2).map(([, t]) => t[0]).join(', ')}${won.length > 2 ? ` and ${won.length - 2} more` : ''}${f ? `. New founder: ${f.name}` : ''}`); play('win'); }
 }
 const give = k => { if (!prof.trophies[k]) { prof.trophies[k] = 1; keepProf(); toast(`Trophy: ${X.TROPHIES[k][0]}`); } };
 function after() {
   trophies(); keep(); if (waiting()) return;
   const was = S.over; St.settle(S); keep();
   if (S.over) return S.over.won && !was ? talk(St.CHAPTERS[S.ch].win, report, 'Skip') : report();
-  if (S.flags.justWon) { S.flags.justWon = 0; prof.legends++; keepProf(); keep(); play('win'); draw(1); return show(`<div class="sheet"><h2>From Lagos to the world</h2><p style="margin:12px 0;font-size:18px">You did it in ${S.flags.champion} months. Your share of the tower is worth ${money(E.value(S))}. There is no deadline, so keep going: five landmarks are waiting on the Tower page.</p><div class="row"><button class="btn go" data-do="close" autofocus>Keep building</button></div></div>`, 1); }
+  if (S.flags.justWon) { S.flags.justWon = 0; prof.legends++; keepProf(); keep(); play('win'); draw(1); return show(`<div class="sheet"><h2>From Yaba to the world</h2><p style="margin:12px 0;font-size:18px">You became a Legend in ${S.flags.champion} months, worth ${money(E.value(S))}, with offices in ${1 + S.offices.length} cities. There is no deadline, so keep going. Is there a landmark you have not built?</p><div class="row"><button class="btn go" data-do="close" autofocus>Keep building</button></div></div>`, 1); }
   show(''); draw();
 }
 function endMonth() {
@@ -293,18 +322,19 @@ function skipAhead() {
   const step = () => {
     if (!S || !skipping) { skipping = false; return; }
     endMonth(); n++; const r = S?.report;
-    const stop = !S || S.over || S.event || S.pending.length || S.draft || S.deal || r.news.some(x => x.tone) || S.ideas.some(i => i.eyed) || E.runway(S) < 3 || n >= 6;
+    const stop = !S || S.over || S.event || S.pending.length || S.draft || S.deal || S.up || r.news.some(x => x.tone) || S.ideas.some(i => i.eyed) || E.runway(S) < 3 || n >= 6;
     if (stop) { skipping = false; if (n > 1) toast(`${n} months went by`); } else setTimeout(step, 420);
   }; step();
 }
 function how() {
   show(`<div class="sheet"><div class="head"><h2>How to play</h2><button class="x" data-do="closeor" aria-label="Close">✕</button></div>
   <div class="card"><b>Each month</b><p>Test ideas, build the good ones, find customers, then press End month. Tests, building and sales all move forward together.</p></div>
+  <div class="card"><b>Your empire</b><p>Raise your net worth and your number of profitable businesses to climb eight ranks. New ranks open new cities. Move your headquarters there for bigger ideas, or open branches. A rank is never taken away.</p></div>
   <div class="card"><b>Demand</b><p>Every idea has a true demand from 0 to 100 that you cannot see. The bar shows the likely range. Tests make it narrower. Below about 46 a product rarely pays for itself.</p></div>
   <div class="card"><b>Money</b><p>Agents are billed in dollars, so their naira cost moves with the rate. If the cash runs out once, you get one rescue. The second time is the end.</p></div>
   <div class="card"><b>Launch days, interviews and haggles</b><p>You play these yourself. Read the odds and the people, and know when to stop.</p></div>
   <div class="card"><b>Missions and favour cards</b><p>Finish a mission to pick a card. Cards bend the rules once, so keep one for a bad month.</p></div>
-  <div class="card"><b>Rex</b><p>From chapter 5, and in free play, Apex takes good ideas off your board. You get one month\u2019s warning.</p></div>
+  <div class="card"><b>Rex</b><p>From chapter 5, and in your empire, Apex takes good ideas off your board. You get one month\u2019s warning.</p></div>
   <div class="card"><b>Your decision score</b><p>You are judged on what you knew when you chose. A good decision with bad luck still counts as good.</p></div><p class="small soft">Every business, person and figure in this game is invented. It does not give financial advice.</p></div>`, 1);
 }
 function menu() {
@@ -337,6 +367,10 @@ const ACT = {
   hire: i => { if (said(E.hire(S, +i))) play('good'); }, fire: i => said(E.fire(S, +i)), train: i => said(E.train(S, +i)), floor: k => { if (said(E.buyFloor(S, k))) { play('floor'); toast(`${E.FLOORS[k].name} added`); if (innerWidth < 900) { shut = true; draw(); requestAnimationFrame(() => world?.size()); } } },
   mark: k => said(E.startLandmark(S, k)), borrow: n => said(E.borrow(S, +n)), repay: n => said(E.repay(S, +n)), pay: n => said(E.setPay(S, +n)),
   bills: (d, n) => said(d === 'in' ? E.save(S, +n) : E.unsave(S, +n)), usd: (d, n) => said(d === 'in' ? E.buyUsd(S, +n) : E.sellUsd(S, +n)), fund: (d, n) => said(d === 'in' ? E.buyFund(S, +n) : E.sellFund(S, +n)),
+  city: k => cityScreen(k), rankok: () => { S.up = 0; if (!S.draft) E.offerCards(S, 'rank'); after(); },
+  move: keep => { const k = going, r = E.moveTo(S, k, keep === '1'); if (r) return toast(r); show(''); tab = 'empire'; if (innerWidth < 900) shut = true; said(null); play('floor'); world?.party(); toast(`Welcome to ${CITIES[k].short}`); trophies(); requestAnimationFrame(() => world?.size()); },
+  openoffice: () => { const k = going, r = E.openOffice(S, k); if (r) return toast(r); show(''); said(null); play('good'); toast(`${CITIES[k].short} office open`); trophies(); },
+  selloffice: () => { const k = going, r = E.sellOffice(S, k); if (r) return toast(r); show(''); said(null); toast(`${CITIES[k].short} office closed`); },
   goals: () => { allGoals = !allGoals; drawGoal(); }, big: () => { shut = !shut; draw(); requestAnimationFrame(() => world?.size()); },
   turn: d => world?.turn(+d), zoom: k => world?.zoomBy(+k), sound: () => { prof.sound = !prof.sound; setSound(prof.sound); keepProf(); play('good'); menu(); },
   giveup: () => { S.over = { won: false, why: 'closed' }; keep(); report(); }, perk: i => { prof.perks[S.ch] = +i; keepProf(); play('good'); screen_.querySelectorAll('[data-do^="perk:"]').forEach((e, n) => e.setAttribute('aria-pressed', n === +i)); },

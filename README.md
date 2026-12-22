@@ -1,6 +1,6 @@
 # Venture Tower, the game
 
-A business decision game set in Lagos. Story mode has eight chapters. Free play has four difficulty levels and no deadline. It is separate from the real studio tower: it uses made-up data only, calls no AI and sends nothing anywhere.
+A business decision game set in Lagos. Story mode has eight chapters. Empire mode (free play) has four difficulty levels and no deadline. It is separate from the real studio tower: it uses made-up data only, calls no AI and sends nothing anywhere.
 
 ## Run it
 `npm start`, then open the printed address. There is no build step. To host it, upload the folder to any HTTPS static host. `tests/` is not needed there.
@@ -18,6 +18,12 @@ A business decision game set in Lagos. Story mode has eight chapters. Free play 
 - `src/extras.js`: favour cards, missions, seasons, founders, trophies.
 - Apex takes good ideas after one month's warning. Daily challenge: same game for everyone on that date, no server.
 - Saves from 1.0.0 still open (`upgrade` in the engine).
+
+## The empire (3.0.0)
+- `src/empire.js`: eight ranks, ten cities and the rich list, as data. The rules are in the empire part of `src/engine.js`.
+- A rank needs net worth, profitable businesses and, later, offices in several cities. Ranks open cities, the Africa and Global desks and landmarks, and are never taken away.
+- The headquarters gives its city's gift in full. A branch gives half and three desks. New ideas are bigger in bigger cities.
+- The empire applies to free play and the daily challenge. The story does not use it. Free games saved in earlier versions open at the first rank.
 
 ## Tests
 `npm test` checks the rules. `npm run balance` plays thousands of games with four kinds of simulated player and prints who wins.

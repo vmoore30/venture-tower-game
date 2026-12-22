@@ -1,6 +1,7 @@
 // Venture Tower rules. No screen code here, so the same file runs in the browser and in the tests.
 // Every figure in the game is invented. Money is in naira.
 import { IDEAS, EVENTS, NAMES } from './content.js';
+import { CITIES, RANKS, ROOM, RICH, STAGE_RANK } from './empire.js';
 import { CARDS, HAND, MISSIONS, SAYINGS, targets, playable } from './extras.js';
 
 export const BASE_FX = 1500;
@@ -114,6 +115,7 @@ export function newGame(o = {}) {
 // Fills in whatever an older save does not have yet.
 export function upgrade(S) {
   S.hand ||= []; S.draft ||= null; S.pending ||= []; S.deal ||= null; S.missions ||= []; S.stat ||= {}; S.often ||= []; S.slide ||= 0;
+  S.hq ||= 'yaba'; S.offices ||= []; S.rank ||= 0; S.up ||= 0;
   S.rex ||= { rev: S.rival * 5e4, took: [] }; S.mod = { ...MOD, ...S.mod };
   return S;
 }
@@ -133,7 +135,7 @@ export function makeIdea(S, o = {}) {
   const i = {
     id: S.nid++, key: b.key, stage: 'idea', d,
     af: o.af ?? clamp(b.travel + gauss(S) * 20, 5, 96), gl: o.gl ?? clamp(b.travel - 6 + gauss(S) * 22, 5, 96),
-    P: o.P ?? round(b.size * 1.2 * S.mod.size * rr(S, .8, 1.25) * 1e6, 1e5), work: o.work ?? Math.round(b.work * rr(S, .7, 1)),
+    P: o.P ?? round(b.size * 1.2 * S.mod.size * citySize(S) * rr(S, .8, 1.25) * 1e6, 1e5), work: o.work ?? Math.round(b.work * rr(S, .7, 1)),
     mu: 0, sd: 24, tests: [], left: o.left ?? 4, test: null, know: {},
   };
   i.mu = clamp(o.mu ?? d + 5 + gauss(S) * 20 * S.mod.noise, 8, 92);
@@ -173,7 +175,8 @@ function refreshPool(S) {
 
 // ---------- reading the state ----------
 export const has = (S, f) => S.floors.includes(f);
-export const desks = S => S.floors.reduce((n, f) => n + FLOORS[f].desks, 0);
+export const BRANCH_DESKS = 3;
+export const desks = S => S.floors.reduce((n, f) => n + FLOORS[f].desks, 0) + S.offices.length * BRANCH_DESKS;
 export const live = S => S.ventures.filter(v => v.stage === 'live');
 export const byId = (S, id) => S.ventures.find(v => v.id === id) || S.ideas.find(v => v.id === id);
 export const fitCurve = d => Math.pow(clamp((d - 20) / 80, 0, 1), 1.12);
@@ -183,12 +186,12 @@ export const range = i => [clamp(i.mu - 1.2 * i.sd), clamp(i.mu + 1.2 * i.sd)].m
 export const earn = (i, d, mult = 1) => i.P * mult * fitCurve(d) * .95;
 export const WORTH = 46; // the demand at which a typical product starts to pay for its own team
 
-const law = S => clamp(S.agents.filter(a => a.role === 'law').reduce((n, a) => n + a.skill * .07, 0) + (has(S, 'legal') ? .6 : 0), 0, .85);
+const law = S => clamp(S.agents.filter(a => a.role === 'law').reduce((n, a) => n + a.skill * .07, 0) + (has(S, 'legal') ? .6 : 0) + gift(S, 'shield'), 0, .85);
 export const legalShield = law;
 export const saving = S => Math.min(.25, S.agents.filter(a => a.role === 'money').reduce((n, a) => n + a.skill * .025, 0));
 
 export function agentCost(S, a) {
-  const usd = (40 + 42 * a.skill) * (a.trait === 'thrifty' ? .75 : 1) * S.mod.cost;
+  const usd = (40 + 42 * a.skill) * (a.trait === 'thrifty' ? .75 : 1) * S.mod.cost * (1 - gift(S, 'cost'));
   const fx = has(S, 'finance') ? BASE_FX + (S.fx - BASE_FX) * .5 : S.fx;
   return usd * fx;
 }
@@ -200,7 +203,7 @@ export function cap(S, v, reg) {
   const p = pr === 'fair' ? 1 : pr === 'low' ? .88 : clamp(.62 + (f - 40) * .015, .5, 1.25);
   const q = .55 + .65 * (v.q / 100), t = .8 + .4 * (S.trust / 100);
   const press = 1 - v.pressure * (pr === 'low' ? .5 : 1);
-  return v.P * REGIONS[reg].mult * fitCurve(f) * p * q * t * press * freshness(v);
+  return v.P * REGIONS[reg].mult * fitCurve(f) * p * q * t * press * freshness(v) * (1 + gift(S, reg));
 }
 export const regionRevenue = (S, v, k) => {
   const r = v.reg[k]; if (!r || r.setup > 0) return 0;
@@ -209,12 +212,12 @@ export const regionRevenue = (S, v, k) => {
 };
 export const ventureRevenue = (S, v) => v.stage === 'live' ? Object.keys(v.reg).reduce((n, k) => n + regionRevenue(S, v, k), 0) : 0;
 export const monthlyRevenue = S => S.ventures.reduce((n, v) => n + ventureRevenue(S, v), 0);
-// Every product past the third makes all of them dearer to look after.
-export const spread = S => 1 + .15 * Math.max(0, live(S).length - 3);
+// Every product past what your rank can handle (three at first) makes all of them dearer to look after.
+export const spread = S => 1 + .15 * Math.max(0, live(S).length - roomFor(S));
 export function ventureCost(S, v) {
   if (v.stage === 'building') return 100e3 * S.mod.cost;
   const b = base(v), fx = 1 + (b.dollar ? .8 : .2) * (S.fx / BASE_FX - 1) * (has(S, 'finance') ? .5 : 1);
-  return Object.keys(v.reg).reduce((n, k) => n + REGIONS[k].fixed * S.mod.cost * spread(S) + regionRevenue(S, v, k) * REGIONS[k].share, 0) * fx;
+  return Object.keys(v.reg).reduce((n, k) => n + REGIONS[k].fixed * S.mod.cost * spread(S) + regionRevenue(S, v, k) * REGIONS[k].share, 0) * fx * (1 - gift(S, 'prod'));
 }
 export const ventureTeam = (S, v) => S.agents.filter(a => a.on === v.id);
 // What a product adds after its own costs and the agents assigned to it.
@@ -223,18 +226,19 @@ export const ventureNet = (S, v) => ventureRevenue(S, v) - ventureCost(S, v) - v
 export function costs(S) {
   const agents = S.agents.reduce((n, a) => n + agentCost(S, a), 0);
   const free = S.flags.holiday > S.month ? 0 : 1;
-  const rent = S.floors.reduce((n, f) => n + FLOORS[f].rent, 0) * S.mod.cost * free;
-  const fuel = free * S.floors.length * 32e3 * S.mod.diesel * (S.outage ? 2.2 : 1) * (has(S, 'power') ? .5 : 1);
+  const rent = S.floors.reduce((n, f) => n + FLOORS[f].rent, 0) * S.mod.cost * free * CITIES[S.hq].rent;
+  const offices = S.offices.reduce((n, k) => n + officeKeep(k), 0) * S.mod.cost;
+  const fuel = free * S.floors.length * 32e3 * S.mod.diesel * (S.outage ? 2.2 : 1) * (has(S, 'power') ? .5 : 1) * (1 - gift(S, 'fuel'));
   const products = S.ventures.reduce((n, v) => n + (v.stage === 'dropped' ? 0 : ventureCost(S, v)), 0);
   const s = 1 - saving(S);
   const interest = S.debt * rateOf(S);
-  return { agents: agents * s, rent: rent * s, fuel: fuel * s, products: products * s, interest, pay: PAY[S.pay], total: (agents + rent + fuel + products) * s + interest + PAY[S.pay] };
+  return { agents: agents * s, rent: rent * s, fuel: fuel * s, products: products * s, offices: offices * s, interest, pay: PAY[S.pay], total: (agents + rent + fuel + products + offices) * s + interest + PAY[S.pay] };
 }
 export const rateOf = S => .035 * S.mod.interest * (has(S, 'finance') ? .67 : 1);
 export const net = S => monthlyRevenue(S) - costs(S).total;
 export const runway = S => { const n = net(S); return n >= 0 ? Infinity : Math.max(0, (S.cash + reserves(S)) / -n); };
 export const creditLimit = S => Math.max(0, round(Math.max(2e6, 3 * monthlyRevenue(S)) - S.debt, 1e5));
-export const value = S => (S.cash + reserves(S) - S.debt + Math.max(0, live(S).reduce((n, v) => n + ventureRevenue(S, v) - ventureCost(S, v), 0)) * 18) * S.own;
+export const value = S => (S.cash + reserves(S) + property(S) - S.debt + Math.max(0, live(S).reduce((n, v) => n + ventureRevenue(S, v) - ventureCost(S, v), 0)) * 18) * S.own;
 export const unit = S => round(Math.max(200e3, .22 * monthlyRevenue(S) + .02 * Math.max(0, S.cash)), 5e4);
 export const top = S => live(S).sort((a, b) => ventureRevenue(S, b) - ventureRevenue(S, a))[0];
 
@@ -309,7 +313,7 @@ export function dropVenture(S, id) {
   S.flags['x' + v.key] = S.month; autoAssign(S); return null;
 }
 export function setPrice(S, id, p) { const v = byId(S, id); if (v && PRICES[p]) v.price = p; return null; }
-export const pushCost = (S, v) => round(Math.max(250e3, ventureRevenue(S, v) * .35), 5e4);
+export const pushCost = (S, v) => round(Math.max(250e3, ventureRevenue(S, v) * .35) * (1 - gift(S, 'push')), 5e4);
 export function pushSales(S, id) {
   const v = byId(S, id), c = pushCost(S, v);
   if (v.stage !== 'live') return 'Launch it first'; if (v.pushed) return 'One campaign a month'; if (S.cash < c) return short;
@@ -320,7 +324,7 @@ export function study(S, id, reg) {
   if (v.study) return 'Study already running'; if (freeResearchers(S) < 1) return 'Needs a free researcher';
   spend(S, STUDY_COST); v.study = reg; return null;
 }
-export const borderCost = (S, reg) => REGIONS[reg].cost * S.mod.border;
+export const borderCost = (S, reg) => REGIONS[reg].cost * S.mod.border * (1 - gift(S, 'border'));
 export function expandBlock(S, v, reg) {
   const R = REGIONS[reg];
   if (v.reg[reg]) return 'Already there';
@@ -367,7 +371,7 @@ export function autoAssign(S) {
   }
 }
 export function buyFloor(S, f) {
-  if (has(S, f)) return 'Already built'; if (f === 'global' && !has(S, 'africa')) return 'Build the Africa desk first';
+  if (has(S, f)) return 'Already built'; if (f === 'global' && !has(S, 'africa')) return 'Build the Africa desk first'; if (rankFor(S, f)) return rankFor(S, f);
   if (S.cash < FLOORS[f].cost) return short;
   spend(S, FLOORS[f].cost); S.floors.push(f);
   if (runway(S) < 3) judge(S, 'cash', .1, `You added the ${FLOORS[f].name} with under three months of cash left.`);
@@ -383,7 +387,7 @@ export function sellFund(S, n) { n = Math.min(n, S.fund); if (n <= 1) return 'No
 export const reserves = S => S.bills + S.usd * S.fx + S.fund;
 export function setPay(S, n) { S.pay = n; return null; }
 export function startLandmark(S, k) {
-  if (S.built.includes(k)) return 'Already built'; if (S.project) return 'One landmark at a time'; if (S.cash < LANDMARKS[k].cost) return short;
+  if (S.built.includes(k)) return 'Already built'; if (rankFor(S, 'mark')) return rankFor(S, 'mark'); if (S.project) return 'One landmark at a time'; if (S.cash < LANDMARKS[k].cost) return short;
   spend(S, LANDMARKS[k].cost); S.project = { k, left: LANDMARKS[k].months }; return null;
 }
 export function repay(S, n) { n = Math.min(n, S.debt, S.cash); if (n <= 0) return S.debt ? short : 'Nothing owed'; S.debt -= n; S.cash -= n; return null; }
@@ -431,8 +435,8 @@ const eff = (a, kind) => (a.skill * .9 + 1.8) * (a.trait === 'quick' ? 1.25 : a.
 export function endMonth(S) {
   if (S.over || S.event || S.pending.length || S.draft || S.deal) return null;
   const news = [], say = (t, tone = '', id) => news.push({ t, tone, id });
-  const slow = S.outage ? (has(S, 'power') ? .95 : .5) : 1;
-  const sharp = S.mod.noise * (has(S, 'lab') ? .67 : 1);
+  const slow = (S.outage ? (has(S, 'power') ? .95 : .5) : 1) * (S.flags.moved === S.month ? .7 : 1);
+  const sharp = S.mod.noise * (has(S, 'lab') ? .67 : 1) * (1 - gift(S, 'sharp'));
 
   // Tests report back
   const team = S.agents.filter(a => a.role === 'research').sort((a, b) => b.skill - a.skill);
@@ -462,7 +466,7 @@ export function endMonth(S) {
       say(`The market study for ${b.name} puts demand ${reg === 'af' ? 'across Africa' : 'worldwide'} near ${v.know[reg]}.`, v.know[reg] >= 55 ? 'good' : 'bad', v.id);
     }
     if (v.stage === 'building') {
-      v.done += work;
+      v.done += work * (1 + gift(S, 'build'));
       for (const a of crew) if (a.role === 'build') v.q += (a.trait === 'quick' ? -2.5 : a.trait === 'careful' ? 3 : 0) + (a.skill - 2) * .8;
       v.spent += ventureCost(S, v);
       if (!work) say(`${b.name} is waiting for a builder.`, 'bad', v.id);
@@ -478,7 +482,7 @@ export function endMonth(S) {
     v.pressure = Math.max(0, v.pressure - .025);
     const sell = crew.filter(a => a.role === 'sell').reduce((n, a) => n + eff(a), 0);
     const on = Object.keys(v.reg).filter(k => !v.reg[k].setup).length;
-    let rate = (.03 + sell * .055) * (has(S, 'sales') ? 1.3 : 1) * (S.built.includes('cable') ? 1.25 : 1) * (S.unpaid > 8 ? .93 : 1) * S.mod.growth * (v.price === 'low' ? 1.4 : v.price === 'high' ? .85 : 1) * slow / (1 + .35 * (on - 1));
+    let rate = (.03 + sell * .055) * (has(S, 'sales') ? 1.3 : 1) * (S.built.includes('cable') ? 1.25 : 1) * (S.unpaid > 8 ? .93 : 1) * S.mod.growth * (1 + gift(S, 'growth')) * (v.price === 'low' ? 1.4 : v.price === 'high' ? .85 : 1) * slow / (1 + .35 * (on - 1));
     rate = Math.min(.6, rate + (v.pushed ? .14 : 0)); v.pushed = false;
     for (const k in v.reg) {
       const r = v.reg[k];
@@ -503,7 +507,7 @@ export function endMonth(S) {
   if (S.outage && --S.outage === 0) say('The power is back.', 'good');
   S.drift *= .7; S.fx = clamp(S.fx * (1 + S.drift + S.slide + (gauss(S) * .013 + .003) * S.mod.fxVol), 900, 4200);
   if (Math.abs(S.fx - 1500) > 1) S.fx += (1550 - S.fx) * .01;
-  S.trust = clamp(S.trust + (55 - S.trust) * .02 + (has(S, 'garden') ? 1.5 : 0) + S.agents.filter(a => a.trait === 'charming').length * .3
+  S.trust = clamp(S.trust + (55 - S.trust) * .02 + (has(S, 'garden') ? 1.5 : 0) + gift(S, 'trust') + S.agents.filter(a => a.trait === 'charming').length * .3
     + live(S).reduce((n, v) => n + (v.q - 50) / 90, 0));
   S.rival = clamp(S.rival + .9 * S.mod.rival, 0, 100);
   rexMonth(S, say);
@@ -532,8 +536,59 @@ export function endMonth(S) {
   }
   const report = { m: S.month, rev, cost: c, net: rev - c.total, cash: S.cash, news };
   S.month++;
-  if (!S.over) { refreshBoard(S); refreshPool(S); checkMissions(S, say); drawEvent(S); }
+  if (!S.over) { refreshBoard(S); refreshPool(S); checkMissions(S, say); climb(S, say); drawEvent(S); }
   S.report = report; return report;
+}
+
+// ---------- the empire (free play only) ----------
+export const empire = S => S.mode === 'free';
+// What your cities give you. The headquarters counts in full, a branch counts half.
+export function gift(S, k) { if (!empire(S)) return 0; let n = CITIES[S.hq].gift[k] || 0; for (const o of S.offices) n += (CITIES[o].gift[k] || 0) / 2; return Math.min(.6, n); }
+const citySize = S => empire(S) ? CITIES[S.hq].size : 1;
+const roomFor = S => empire(S) ? ROOM[S.rank] : 3;
+const RESALE = .6;
+export const officePrice = k => CITIES[k].cost * .5;
+export const officeKeep = k => Math.max(80e3, CITIES[k].cost * .012);
+export const officeSale = k => CITIES[k].home ? 0 : officePrice(k) * RESALE; // the first office belongs to Mama Tola
+const property = S => S.offices.reduce((n, k) => n + officeSale(k), 0) + (CITIES[S.hq].home ? 0 : CITIES[S.hq].cost * RESALE);
+export const movePrice = (S, k) => S.offices.includes(k) ? CITIES[k].cost * .5 : CITIES[k].cost;
+export const cityLocked = (S, k) => { const r = STAGE_RANK[CITIES[k].stage]; return S.rank < r ? `Opens when you are ${RANKS[r].name}` : null; };
+// Floors and landmarks that wait for a rank. Returns why not, or null.
+export function rankFor(S, what) { const r = { africa: 2, global: 4, mark: 4 }[what]; return empire(S) && r && S.rank < r ? `Opens when you are ${RANKS[r].name}` : null; }
+export function moveTo(S, k, keep) {
+  if (!empire(S)) return 'Not in the story'; if (S.hq === k) return 'You are already there'; const no = cityLocked(S, k); if (no) return no;
+  if (S.flags.moved === S.month) return 'One move a month'; const c = movePrice(S, k); if (S.cash < c) return short;
+  const old = S.hq; spend(S, c); S.offices = S.offices.filter(o => o !== k);
+  if (keep) S.offices.push(old); else if (!CITIES[old].home) S.cash += CITIES[old].cost * RESALE;
+  S.hq = k; S.flags.moved = S.month; tally(S, 'moves'); const left = runway(S);
+  judge(S, 'cash', left < 3 ? .1 : 1, left < 3 ? `You moved to ${CITIES[k].short} with under three months of cash left.` : `You moved to ${CITIES[k].short} with money to spare.`);
+  return null;
+}
+export function openOffice(S, k) {
+  if (!empire(S)) return 'Not in the story'; if (S.rank < 1) return `Opens when you are ${RANKS[1].name}`;
+  if (S.hq === k || S.offices.includes(k)) return 'You are already there'; const no = cityLocked(S, k); if (no) return no;
+  if (S.cash < officePrice(k)) return short; spend(S, officePrice(k)); S.offices.push(k); tally(S, 'offices'); return null;
+}
+export function sellOffice(S, k) {
+  if (!S.offices.includes(k)) return 'You have no branch there'; if (S.agents.length > desks(S) - BRANCH_DESKS) return 'Your agents need those desks';
+  S.offices = S.offices.filter(o => o !== k); S.cash += officeSale(k); return null;
+}
+export const paying = S => live(S).filter(v => ventureNet(S, v) > 0).length;
+export function rankNeeds(S) {
+  const r = RANKS[S.rank + 1]; if (!r) return []; const o = [{ t: 'Net worth', have: Math.max(0, value(S)), want: r.worth, money: 1 }, { t: r.biz > 1 ? `${r.biz} businesses making money` : 'A business making money', have: Math.min(paying(S), r.biz), want: r.biz }];
+  if (r.cities > 1) o.push({ t: `Offices in ${r.cities} cities`, have: Math.min(1 + S.offices.length, r.cities), want: r.cities });
+  if (r.world) o.push({ t: 'Headquarters outside Africa', have: CITIES[S.hq].stage === 3 ? 1 : 0, want: 1 });
+  return o;
+}
+export function richList(S) {
+  const o = RICH.map(([name, trade, w]) => ({ name, trade, worth: w * Math.pow(1.004, S.month) })); o.push({ name: 'Rex Cole', trade: 'Apex', worth: Math.max(1e7, S.rex.rev * 20) }, { you: true, name: 'You', trade: RANKS[S.rank].name, worth: Math.max(0, value(S)) });
+  return o.sort((a, b) => b.worth - a.worth);
+}
+function climb(S, say) {
+  if (!empire(S)) return;
+  if (S.rank < RANKS.length - 1 && rankNeeds(S).every(n => n.have >= n.want)) { S.rank++; S.up = S.rank; say(`You are now ${RANKS[S.rank].name}.`, 'good'); }
+  const l = richList(S), at = l.findIndex(x => x.you), was = S.flags.rich ?? at; S.flags.rich = Math.min(at, was);
+  if (at < was) say(`You passed ${l[at + 1].name} on the rich list. You are number ${at + 1}.`, 'good');
 }
 
 // ---------- Apex ----------
@@ -615,5 +670,5 @@ export function closeDeal(S, take) {
 // For simulated players and for anyone who would rather not play these parts.
 export function settleQuietly(S) {
   while (S.pending.length) S.pending[0].t === 'launch' ? finishLaunch(S, LAUNCH.quiet) : finishLights(S, .5);
-  if (S.deal) closeDeal(S, true); if (S.draft) takeCard(S, S.hand.length < HAND ? S.draft.o[0] : null);
+  S.up = 0; if (S.deal) closeDeal(S, true); if (S.draft) takeCard(S, S.hand.length < HAND ? S.draft.o[0] : null);
 }
